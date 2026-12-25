@@ -84,16 +84,20 @@ const ALTCHA_TTL_SECONDS = intSetting('ALTCHA_TTL_SECONDS', 600, 30, 3600);
 // the server receives only "id:sha256(secret):expiresUnix" entries (0 = no expiry), never a
 // usable key. Empty or unset = the API is switched off and /api/v1/* answers 404.
 const API_KEY_MAP = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0 }
-for (const entry of String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean)) {
+// Errors name entries by position only: the setting's content is never echoed into logs,
+// in case a real key was pasted into it by mistake.
+String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean).forEach((entry, i) => {
   const m = entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})$/);
-  if (!m) {
-    configErrors.push(`API_KEYS contains an entry that is not "id:hash:expiry" as produced by admin/flicker-keys.js (starts ${JSON.stringify(entry.slice(0, 8))})`);
+  if (!m && entry.startsWith('fk_')) {
+    configErrors.push(`API_KEYS entry ${i + 1} looks like an API key itself. Never put keys here: revoke that key, and paste only the value printed by admin/flicker-keys.js export`);
+  } else if (!m) {
+    configErrors.push(`API_KEYS entry ${i + 1} is not in the "id:fingerprint:expiry" form produced by admin/flicker-keys.js`);
   } else if (API_KEY_MAP.has(m[1])) {
-    configErrors.push(`API_KEYS lists key id ${m[1]} twice`);
+    configErrors.push(`API_KEYS entry ${i + 1} repeats an earlier key id`);
   } else {
     API_KEY_MAP.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000 });
   }
-}
+});
 const API_RATE_LIMIT_PER_MIN = intSetting('API_RATE_LIMIT_PER_MIN', 60, 1, 100000);
 const API_AUTH_FAILURES_PER_MIN = 10; // per client address, then 429 until the minute is up
 

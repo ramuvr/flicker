@@ -570,6 +570,17 @@ test('invalid settings stop the server at startup with a clear message', () => {
   assert.match(both.stderr, /ALTCHA_COUNTER_MIN \(5000\) must not be greater than ALTCHA_COUNTER_MAX \(10\)/);
 });
 
+test('API_KEYS errors never echo the setting content, even a key pasted by mistake', () => {
+  const pasted = `fk_${API.id}_${API.secret}`;
+  const r = runServer({ API_KEYS: `${API.id}:${sha(API.secret)}:0,${pasted}` });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /API_KEYS entry 2 looks like an API key itself/);
+  assert.ok(!r.stderr.includes(API.secret.slice(0, 6)) && !r.stderr.includes(API.id), 'no part of the key or its id is logged');
+  const dup = runServer({ API_KEYS: `${API.id}:${sha(API.secret)}:0,${API.id}:${sha(API.secret)}:0` });
+  assert.match(dup.stderr, /API_KEYS entry 2 repeats an earlier key id/);
+  assert.ok(!dup.stderr.includes(API.id));
+});
+
 test('valid settings start normally (process keeps running until stopped)', () => {
   const r = runServer({ RATE_LIMIT_PER_MIN: '60', TRUST_PROXY_HOPS: '2', HTTPS_REDIRECT: 'false', ALTCHA_TTL_SECONDS: '900' });
   assert.strictEqual(r.status, null, `exited early: ${r.stderr}`);
