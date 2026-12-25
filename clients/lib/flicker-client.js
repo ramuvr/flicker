@@ -68,7 +68,10 @@ async function createSecretLink(text, expiresIn, { baseUrl, apiKey }, { timeoutM
     throw new Error(`Could not reach ${baseUrl} (${e.cause?.code || e.name})`);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`The server refused the request (${res.status}): ${body.error || 'no details'}`);
+  // The server's message is untrusted text that the MCP server passes to an AI model: keep it
+  // short, printable ASCII on one line, so a compromised server cannot smuggle in long instructions.
+  const reason = typeof body.error === 'string' ? body.error.replace(/[^\x20-\x7E]/g, '').slice(0, 160) : '';
+  if (!res.ok) throw new Error(`The server refused the request (${res.status}): ${reason || 'no details'}`);
   if (!ID_RE.test(body.id || '') || !Number.isFinite(body.expiresAt)) throw new Error('Unexpected response from the server');
   return { link: `${baseUrl}/s/${body.id}#${key}`, expiresAt: new Date(body.expiresAt).toISOString() };
 }

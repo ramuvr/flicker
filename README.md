@@ -26,7 +26,7 @@ Other protections:
 - Abuse limits: ~190 KB per secret, 100 MB total in memory, 10,000 items, 30 requests/min per client (IPv6 grouped per /64), 10s header / 30s request timeouts.
 - Rate limiting reads only the proxy-appended end of `X-Forwarded-For`, so clients cannot spoof their address.
 - Bot protection on secret creation: ALTCHA proof-of-work (self-hosted, no third party, no cookies, interaction tracking off). Each solved challenge works once and expires after 10 minutes by default (`ALTCHA_TTL_SECONDS`); the policy pages show the configured value.
-- Supply chain: only `altcha` and `altcha-lib` (exact versions, lockfile, `npm audit` in CI); GitHub Actions pinned to commit SHAs and the Docker base image pinned to a digest; Dependabot proposes updates. Node.js major versions are changed deliberately and only to long-term-support releases (Dependabot does not propose them); runtime is Node 22 everywhere: App Service, CI and the Docker image.
+- Supply chain: only `altcha` and `altcha-lib` (exact versions, lockfile, `npm audit` in CI); GitHub Actions pinned to commit SHAs and the Docker base image pinned to a digest; Dependabot proposes updates. Node.js major versions are changed deliberately and only to long-term-support releases (Dependabot does not propose them); runtime is Node 26 (active long-term support, security fixes until April 2029) everywhere: App Service, CI and the Docker image. Dependabot waits 7 days before proposing a new release, so a hijacked package version is usually caught and pulled before it reaches this project; security fixes are not delayed.
 
 ## API, command-line tool and MCP server
 
@@ -50,11 +50,11 @@ Other protections:
 
 ## Security testing
 
-`npm test` runs 67 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused), and the clients (local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, MCP offers only the create tool).
+`npm test` runs 69 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, redirect target pinned by `PUBLIC_HOSTNAME`, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused), and the clients (server error text reduced to short plain text before it can reach an AI model, local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, MCP offers only the create tool).
 
 ## Run locally
 
-Requires Node.js 20+.
+Requires Node.js 22 or later (26 recommended).
 
 ```bash
 npm ci             # install locked dependencies
@@ -69,8 +69,9 @@ npm test           # functional + security tests
 
 ```bash
 az login
-cd onetime-secret
-az webapp up --name <unique-app-name> --sku B1 --runtime "NODE:22-lts"
+cd flicker
+az webapp list-runtimes --os linux | grep NODE   # confirm the Node 26 runtime name in your region
+az webapp up --name <unique-app-name> --sku B1 --runtime "NODE:26"
 # Keep the app running and on a single instance (see limitations below):
 az webapp config set --name <unique-app-name> --resource-group <rg-from-output> --always-on true
 az webapp update     --name <unique-app-name> --resource-group <rg-from-output> --https-only true
@@ -100,8 +101,8 @@ Note: each deploy restarts the app, which deletes any unread secrets (they live 
 ## Deploy anywhere else (Docker)
 
 ```bash
-docker build -t onetime-secret .
-docker run -p 8080:8080 onetime-secret
+docker build -t flicker .
+docker run -p 8080:8080 flicker
 ```
 
 Works on Azure Container Apps, Render, Railway, Fly.io, Google Cloud Run, etc. Always serve it over **HTTPS** (Web Crypto requires a secure context outside `localhost`).
@@ -150,6 +151,7 @@ Every setting is checked at startup. An invalid value stops the app with `Invali
 | `RATE_LIMIT_PER_MIN` | 30 | 1 to 100,000 | Create/check/read requests per client per minute |
 | `MAX_TOTAL_MB` | 100 | 1 to 16384 | Max total ciphertext held in memory |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Reverse proxies in front of the app (Azure App Service, Render, etc.: 1; Cloudflare in front of Azure: 2). Set `0` only if the app is exposed directly with no proxy, otherwise clients can spoof their IP |
+| `PUBLIC_HOSTNAME` | (unset) | host name, e.g. `secrets.example.com` | Your public address. When set, HTTP-to-HTTPS redirects always go there instead of to whatever host the request named. Recommended outside Azure (Azure already refuses unknown host names) |
 | `HTTPS_REDIRECT` | on | 1/0, true/false, on/off, yes/no | Set to `0` to stop the app redirecting plain HTTP (only if another layer guarantees HTTPS) |
 | `API_KEYS` | (unset: API off) | `id:fingerprint:expiry` entries from `admin/flicker-keys.js`, comma-separated | Turns on the create-only API for those keys. Contains no usable keys. Replace the whole value after creating or revoking keys |
 | `API_RATE_LIMIT_PER_MIN` | 60 | 1 to 100,000 | API requests per key per minute |

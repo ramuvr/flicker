@@ -5,7 +5,7 @@ Everything that needs a person, an Azure account or the live app. Work top to bo
 ## 1. Create the Azure resources
 
 - [ ] App Service plan: **Linux, Basic B1** or above (B1 is 1 core, 1.75 GB RAM per [Microsoft Q&A](https://learn.microsoft.com/answers/a/12329920)). Free F1 idles and restarts, which deletes unread secrets.
-- [ ] Web app runtime: **Node 22 LTS**.
+- [ ] Web app runtime: **Node 26** (long-term support). Confirm the exact name with `az webapp list-runtimes --os linux | grep NODE`.
 - [ ] **Exactly 1 instance.** Secrets live in one process's memory; a second instance would not see them.
 - [ ] Settings > Configuration: **Always On: On**, **HTTPS Only: On**, minimum TLS **1.2**.
 
@@ -15,6 +15,7 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 
 - [ ] `OPERATOR_NAME`, `CONTACT_EMAIL`, `JURISDICTION`, `POLICY_EFFECTIVE_DATE`: your details for the policy pages.
 - [ ] `ALTCHA_HMAC_SECRET`: a long random value, e.g. the output of `openssl rand -hex 32`. Optional on one instance; keeps bot checks valid across restarts. Never commit it.
+- [ ] `PUBLIC_HOSTNAME`: your public address, e.g. `secrets.example.com` (once the custom domain is set up). Pins where HTTP is redirected.
 - [ ] `MAX_SECRET_TTL_HOURS`: longest link lifetime senders can pick (default 24 hours; up to 168 = 7 days).
 - [ ] Leave the other settings at their defaults unless you have a reason (see the README configuration table).
 
@@ -70,7 +71,7 @@ Locally (2026-10-10, not on Azure): idle 55 MB; 100 MB cap full about 200 MB; pe
 To repeat it on B1:
 
 - [ ] Temporarily set `RATE_LIMIT_PER_MIN` to `100000` (from one machine, all requests share one rate limit).
-- [ ] Run from your computer (Node 20+), in the repository folder after `npm ci`:
+- [ ] Run from your computer (Node 22+), in the repository folder after `npm ci`:
   `node scripts/loadtest.js --url https://<your-domain> --secrets 420 --concurrency 10 --read`
   Each secret needs a solved bot check (about 1 to 2 s of CPU per secret on your computer), so this takes several minutes.
 - [ ] Expected: about 400 `201` then `503` (cap reached), all reads `200`, no `error` entries.
