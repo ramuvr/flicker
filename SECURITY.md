@@ -18,4 +18,6 @@ Out of scope: denial of service by volume, findings that need a compromised devi
 
 - Secrets are encrypted in the browser with AES-256-GCM; the key is only in the URL fragment and is never sent to the server.
 - The server keeps ciphertext in memory only and deletes it on first read or expiry.
+- The optional API (`/api/v1`) is create-only and accepts only client-side ciphertext. API keys are issued offline (`admin/flicker-keys.js`); the server holds only SHA-256 fingerprints. Reference: docs/api.md.
+- The MCP server and command-line tool run on the user's machine, encrypt locally, require HTTPS and never follow redirects. The MCP server has no tool that reveals secrets.
 - See README.md for the full list of controls and the test suite that covers them.
