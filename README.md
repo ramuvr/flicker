@@ -34,6 +34,20 @@ Other protections:
 - **API keys** are created offline with `admin/flicker-keys.js`, which keeps them in an encrypted vault on the administrator's computer. The server gets only fingerprints, via `API_KEYS`. Keys can expire and be revoked.
 - **Command-line tool and MCP server** (`clients/`, run on the user's computer, never deployed): [clients/README.md](clients/README.md). The MCP server offers one tool, `create_secret_link`; there is no tool to reveal links.
 
+## Repository layout
+
+| Path | What it is | Deployed? |
+| --- | --- | --- |
+| `server.js`, `public/` | The web app: server, page, styles, policy pages | Yes |
+| `docs/` | API reference (`api.md`) and OpenAPI specification | No |
+| `admin/` | Offline API key tool, run on the administrator's computer | No |
+| `clients/` | Command-line tool and MCP server, run on users' computers | No |
+| `scripts/loadtest.js` | Load and memory test | No |
+| `test/` | Automated tests (`npm test`) | No |
+| `.github/` | CI/CD workflow, Dependabot, pull request template | No |
+| `Dockerfile` | Container image for hosts other than Azure (copies only `server.js` and `public/`) | Image only |
+| `DEPLOYMENT-CHECKLIST.md`, `SECURITY.md` | Launch steps; vulnerability reporting | No |
+
 ## Security testing
 
 `npm test` runs 67 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused), and the clients (local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, MCP offers only the create tool).
