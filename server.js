@@ -44,7 +44,14 @@ const MAX_BODY_BYTES = MAX_CIPHERTEXT_BYTES + 8 * 1024; // room for the ALTCHA p
 const MAX_ITEMS = intSetting('MAX_ITEMS', 10000, 1, 1000000);
 // Cap on total ciphertext held in memory, so a flood of large secrets cannot exhaust RAM.
 const MAX_TOTAL_BYTES = intSetting('MAX_TOTAL_MB', 100, 1, 16384) * 1024 * 1024;
-const ALLOWED_TTLS = [3600, 86400, 604800]; // 1 hour, 1 day, 7 days
+// Link lifetime. The sender picks a preset; presets above the operator's maximum are
+// hidden. Default 24 hours (or the maximum, if lower).
+const MAX_SECRET_TTL_HOURS = intSetting('MAX_SECRET_TTL_HOURS', 24, 1, 168);
+const TTL_PRESETS = [300, 1800, 3600, 14400, 43200, 86400, 259200, 604800]; // 5 min ... 7 days
+const MAX_TTL_SECONDS = MAX_SECRET_TTL_HOURS * 3600;
+const ALLOWED_TTLS = TTL_PRESETS.filter((t) => t <= MAX_TTL_SECONDS);
+if (!ALLOWED_TTLS.includes(MAX_TTL_SECONDS)) ALLOWED_TTLS.push(MAX_TTL_SECONDS); // e.g. 48 h
+const DEFAULT_TTL = ALLOWED_TTLS.includes(86400) ? 86400 : MAX_TTL_SECONDS;
 const RATE_LIMIT_PER_MIN = intSetting('RATE_LIMIT_PER_MIN', 30, 1, 100000);
 const MAX_TRACKED_CLIENTS = 100000;
 // Number of reverse proxies in front of the app that append to X-Forwarded-For.
@@ -219,9 +226,10 @@ function setting(name, placeholder) {
 function optionalSetting(name, fallback) {
   return escapeHtml(process.env[name] || fallback);
 }
-// "600" -> "10 minutes", "3600" -> "1 hour", "90" -> "90 seconds" (for policy text).
+// "600" -> "10 minutes", "3600" -> "1 hour", "259200" -> "3 days" (for page text).
 function humanDuration(seconds) {
   const plural = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (seconds >= 172800 && seconds % 86400 === 0) return plural(seconds / 86400, 'day');
   if (seconds % 3600 === 0) return plural(seconds / 3600, 'hour');
   if (seconds % 60 === 0) return plural(seconds / 60, 'minute');
   return plural(seconds, 'second');
@@ -234,7 +242,15 @@ const LEGAL_TOKENS = {
   LOG_RETENTION: optionalSetting('LOG_RETENTION', '30 days'),
   EFFECTIVE_DATE: setting('POLICY_EFFECTIVE_DATE', '[effective date not configured]'),
   CHALLENGE_LIFETIME: escapeHtml(humanDuration(ALTCHA_TTL_SECONDS)),
+  TTL_RANGE: escapeHtml(`${humanDuration(ALLOWED_TTLS[0])} to ${humanDuration(MAX_TTL_SECONDS)}`),
+  TTL_DEFAULT: escapeHtml(humanDuration(DEFAULT_TTL)),
 };
+// The create page lists only the lifetimes this server allows, default preselected.
+const TTL_OPTIONS = ALLOWED_TTLS.map(
+  (t) => `<option value="${t}"${t === DEFAULT_TTL ? ' selected' : ''}>${escapeHtml(humanDuration(t))}</option>`,
+).join('\n          ');
+staticCache['/'] = Buffer.from(staticCache['/'].toString('utf8').replace('{{TTL_OPTIONS}}', TTL_OPTIONS));
+
 const LEGAL = { '/privacy': 'privacy.html', '/data-collection': 'data-collection.html', '/terms': 'terms.html' };
 for (const [route, file] of Object.entries(LEGAL)) {
   const html = fs
