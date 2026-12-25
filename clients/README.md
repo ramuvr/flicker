@@ -7,7 +7,7 @@ Both run on **your own computer**, not on the web server. They encrypt the secre
 | `FLICKER_URL` | The site address, e.g. `https://secrets.example.com` (HTTPS required; `http://localhost` allowed for testing) |
 | `FLICKER_API_KEY` | An API key from the site's administrator (`fk_...`) |
 
-Requires Node.js 20 or later. From the repository folder:
+Requires Node.js 22 or later (26 recommended). From the repository folder:
 
 ```bash
 npm ci --prefix clients
@@ -64,4 +64,6 @@ Add to `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claud
 - The API key lives only in the client's configuration, never in tool arguments or output. Treat that configuration file as secret.
 - The server refuses to start with a non-HTTPS address or a malformed key.
 - Requests never follow redirects, so the ciphertext is never resent to another address.
+- Messages from the site are reduced to one short line of plain text before they are returned, so a compromised or misconfigured site cannot feed long instructions to the AI model.
+- Keep your assistant's approval prompt on for `create_secret_link` rather than allowing it automatically. Text an assistant reads (a web page, a document, an email) can try to instruct it to put sensitive data into a link; an approval prompt lets you see each call first.
 - If a key leaks, ask the administrator to revoke it (`admin/flicker-keys.js revoke <id>`).

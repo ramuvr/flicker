@@ -60,6 +60,12 @@ const TRUST_PROXY_HOPS = intSetting('TRUST_PROXY_HOPS', 1, 0, 5);
 // Redirect plain-HTTP requests to HTTPS, as reported by the proxy's X-Forwarded-Proto
 // header (Azure App Service terminates TLS and sets it). Set HTTPS_REDIRECT=0 to disable.
 const HTTPS_REDIRECT = boolSetting('HTTPS_REDIRECT', true);
+// Optional: the site's public host name (e.g. secrets.example.com). When set, HTTP->HTTPS
+// redirects always go there, whatever Host header the request carried.
+const PUBLIC_HOSTNAME = String(process.env.PUBLIC_HOSTNAME || '').trim().toLowerCase();
+if (PUBLIC_HOSTNAME && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/.test(PUBLIC_HOSTNAME)) {
+  configErrors.push('PUBLIC_HOSTNAME must be a host name such as secrets.example.com (no scheme or path)');
+}
 
 // ALTCHA proof-of-work bot check on secret creation. The browser must spend
 // CPU time solving a signed challenge, which makes bulk creation by bots slow and costly.
@@ -386,7 +392,7 @@ function enforceHttps(req, res, route) {
     return true;
   }
   if (req.method === 'GET' || req.method === 'HEAD') {
-    res.writeHead(301, { ...SECURITY_HEADERS, Location: `https://${host}${req.url}` });
+    res.writeHead(301, { ...SECURITY_HEADERS, Location: `https://${PUBLIC_HOSTNAME || host}${req.url}` });
     res.end();
   } else {
     // Never redirect a request body: it has already crossed the network unencrypted.

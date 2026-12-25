@@ -77,7 +77,7 @@ Returns what this server allows, so clients can validate before sending.
 { "ttls": [300, 1800, 3600, 14400, 43200, 86400], "defaultTtl": 86400, "maxCiphertextChars": 262144, "maxPlaintextBytes": 196580 }
 ```
 
-## Example (Node.js 20+)
+## Example (Node.js 22+)
 
 ```js
 const { loadConfig, createSecretLink } = require('./clients/lib/flicker-client.js');

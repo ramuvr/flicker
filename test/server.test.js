@@ -554,6 +554,7 @@ test('invalid settings stop the server at startup with a clear message', () => {
     MAX_TOTAL_MB: '0',
     ALTCHA_TTL_SECONDS: '5',
     HTTPS_REDIRECT: 'maybe',
+    PUBLIC_HOSTNAME: 'https://evil.example/path',
     ALTCHA_HMAC_SECRET: 'too-short',
     PORT: '99999',
     MAX_SECRET_TTL_HOURS: '200',
@@ -641,6 +642,14 @@ test('operator maximum (MAX_SECRET_TTL_HOURS) controls the longest offered lifet
   assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '48' }),
     ['5 minutes', '30 minutes', '1 hour', '4 hours', '12 hours', '24 hours*', '2 days']);
   assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '2' }), ['5 minutes', '30 minutes', '1 hour', '2 hours*']);
+});
+
+test('PUBLIC_HOSTNAME pins the HTTPS redirect target, whatever Host header the request carried', () => {
+  const script = "const net=require('net');const {server}=require('./server.js');server.listen(0,()=>{const s=net.connect(server.address().port,'127.0.0.1');let d='';" +
+    "s.on('data',c=>d+=c);s.write('GET /s/abc?x=1 HTTP/1.1\\r\\nHost: evil.example\\r\\nX-Forwarded-Proto: http\\r\\nConnection: close\\r\\n\\r\\n');" +
+    "s.on('end',()=>{console.log((d.match(/^Location: (.*)$/mi)||[])[1]);server.close();});});";
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, PUBLIC_HOSTNAME: 'Secrets.Example.com', TRUST_PROXY_HOPS: '1' }, encoding: 'utf8', timeout: 5000 });
+  assert.strictEqual(r.stdout.trim(), 'https://secrets.example.com/s/abc?x=1');
 });
 
 // ---------- Create-only API (/api/v1) ----------

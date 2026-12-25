@@ -6,10 +6,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # wait a week before proposing a new release (security fixes are not delayed)
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # wait a week before proposing a new release (security fixes are not delayed)
     ignore:
       # Node major versions are a deliberate choice: stay on a long-term-support
       # line (even numbers; odd ones such as 25 reach end of life after ~8 months).
@@ -20,7 +24,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # wait a week before proposing a new release (security fixes are not delayed)
   - package-ecosystem: npm
     directory: /clients
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # wait a week before proposing a new release (security fixes are not delayed)
