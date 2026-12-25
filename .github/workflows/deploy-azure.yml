@@ -20,8 +20,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            clients/package-lock.json
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
+      # CLI and MCP server (never deployed; tested here)
+      - run: npm ci --prefix clients
+      - run: npm audit --prefix clients --omit=dev --audit-level=high
       - run: npm test
 
   deploy:

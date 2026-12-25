@@ -4,3 +4,6 @@ npm-debug.log*
 .env.*
 *.zip
 .DS_Store
+*.vault
+*.vault.bak
+*.vault.*.tmp

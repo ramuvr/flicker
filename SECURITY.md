@@ -10,7 +10,7 @@ You should receive an acknowledgement within 7 days. Please allow time for a fix
 
 ## Scope
 
-In scope: the application code in this repository (`server.js`, `public/`), the deployment workflow and the Dockerfile.
+In scope: the application code in this repository (`server.js`, `public/`), the API and its key handling, the offline key tool (`admin/`), the command-line tool and MCP server (`clients/`), the deployment workflow and the Dockerfile.
 
 Out of scope: denial of service by volume, findings that need a compromised device or browser extension, and reports from automated scanners without a demonstrated impact.
 

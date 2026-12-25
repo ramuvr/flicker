@@ -1,0 +1,18 @@
+{
+  "name": "flicker-clients",
+  "version": "1.0.0",
+  "description": "Command-line tool and MCP server for creating one-time links through the flicker API. Run on the user's own machine, never on the web server.",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "flicker": "cli/flicker.js",
+    "flicker-mcp": "mcp/server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  }
+}

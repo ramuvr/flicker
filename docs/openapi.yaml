@@ -1,0 +1,123 @@
+openapi: 3.1.0
+info:
+  title: flicker one-time secret API
+  version: 1.0.0
+  summary: Create-only API for one-time, end-to-end encrypted secret links.
+  description: |
+    Callers encrypt the secret themselves (AES-256-GCM, random 32-byte key and 12-byte IV)
+    and send only the ciphertext. The decryption key goes into the link's #fragment and is
+    never sent to the server. See docs/api.md for the exact encryption format.
+    The API is disabled (404) unless the operator configures API keys.
+  license:
+    name: MIT
+servers:
+  - url: https://secrets.example.com
+    description: Replace with your deployment's address. HTTPS only.
+security:
+  - apiKey: []
+paths:
+  /api/v1/secrets:
+    post:
+      operationId: createSecret
+      summary: Create a one-time secret from client-side ciphertext
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSecretRequest'
+      responses:
+        '201':
+          description: Created. Build the link as site + path + "#" + base64url(key).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateSecretResponse'
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/limits:
+    get:
+      operationId: getLimits
+      summary: Allowed lifetimes and size limits on this server
+      responses:
+        '200':
+          description: Limits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Limits'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: fk_<16 hex>_<43 base64url>
+      description: Issued offline by the operator with admin/flicker-keys.js.
+  schemas:
+    CreateSecretRequest:
+      type: object
+      additionalProperties: false
+      required: [data, ttl]
+      properties:
+        data:
+          type: string
+          description: base64url (no padding) of IV (12 bytes) followed by AES-256-GCM ciphertext and tag.
+          pattern: '^[A-Za-z0-9_-]+$'
+          minLength: 38
+          maxLength: 262144
+        ttl:
+          type: integer
+          description: Lifetime in seconds; must be one of GET /api/v1/limits ttls.
+          examples: [3600]
+    CreateSecretResponse:
+      type: object
+      required: [id, path, expiresAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{22}$'
+        path:
+          type: string
+          examples: [/s/TTM1JPEwRrn06RBjG74vjg]
+        expiresAt:
+          type: integer
+          description: Expiry, milliseconds since 1970-01-01 UTC.
+    Limits:
+      type: object
+      required: [ttls, defaultTtl, maxCiphertextChars, maxPlaintextBytes]
+      properties:
+        ttls:
+          type: array
+          items: { type: integer }
+          examples: [[300, 1800, 3600, 14400, 43200, 86400]]
+        defaultTtl: { type: integer, examples: [86400] }
+        maxCiphertextChars: { type: integer, examples: [262144] }
+        maxPlaintextBytes: { type: integer, examples: [196580] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, invalid or expired API key
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, examples: [Bearer] }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
