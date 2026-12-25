@@ -102,4 +102,6 @@ node admin/flicker-keys.js export                                 # prints API_K
 
 After `create` or `revoke`, paste the printed `API_KEYS` value into the server's settings (App Service > Environment variables), replacing the old value. The app restarts and the change takes effect. The value contains only `id:fingerprint:expiry` entries and cannot be used to call the API.
 
+On Linux and macOS the vault file is created readable by your user only. Windows does not use those permission bits; there the vault is protected by its folder's access list, and the default folder (`%USERPROFILE%\.flicker`) is private to your account. Do not move it to a shared or synced folder.
+
 Keep the vault and an offline backup on your own storage, outside any repository (`*.vault` is in `.gitignore`), and the passphrase in a password manager. Losing the vault only means you cannot list old keys; you can create a new vault and new keys. A lost key cannot be recovered: revoke it and issue a new one.

@@ -233,8 +233,14 @@ test('security headers are present on pages, API and errors', async () => {
 // ---------- Abuse / denial of service ----------
 
 test('oversized body (declared length) is rejected with 413', async () => {
-  const res = await create({ data: 'A'.repeat(300 * 1024), ttl: 3600 });
-  assert.strictEqual(res.status, 413);
+  const before = store.size;
+  // The server answers 413 and closes at once instead of reading the rest. On Windows the
+  // connection reset can reach the client before the reply; either outcome is a refusal.
+  const res = await create({ data: 'A'.repeat(300 * 1024), ttl: 3600 }).catch((e) => e);
+  if (res instanceof Error) assert.strictEqual(res.cause?.code, 'ECONNRESET', String(res.cause || res));
+  else assert.strictEqual(res.status, 413);
+  assert.strictEqual(store.size, before, 'nothing stored');
+  assert.strictEqual((await fetch(base + '/healthz')).status, 200, 'server still up');
 });
 
 test('oversized body (chunked, no length) is cut off and server stays up', async () => {
