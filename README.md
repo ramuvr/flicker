@@ -5,7 +5,7 @@ Share sensitive text through a link that can be opened **once**, then self-destr
 ## How it works
 
 1. You type text in the browser. The browser encrypts it with a random AES-256-GCM key (Web Crypto API).
-2. Only the **ciphertext** is sent to the server, which holds it **in memory** with an expiry (1 hour, 1 day or 7 days).
+2. Only the **ciphertext** is sent to the server, which holds it **in memory** until the expiry the sender picked: 5 minutes, 30 minutes, 1 hour, 4 hours, 12 hours or 24 hours (the default). The operator can raise the maximum to up to 7 days with `MAX_SECRET_TTL_HOURS`, which adds 3-day and 7-day choices.
 3. The link looks like `https://host/s/<id>#<key>`. The key is after `#` (the URL fragment), which browsers never send to the server.
 4. The recipient clicks **Reveal**; the server returns the ciphertext and deletes it in the same step. The browser decrypts it locally.
 
@@ -30,7 +30,7 @@ Other protections:
 
 ## Security testing
 
-`npm test` runs 40 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting, and the health check.
+`npm test` runs 44 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting, the health check, and link lifetimes (offered presets, accepted values, operator maximum).
 
 ## Run locally
 
@@ -124,6 +124,7 @@ Every setting is checked at startup. An invalid value stops the app with `Invali
 | Variable | Default | Allowed | Purpose |
 |---|---|---|---|
 | `PORT` | 8080 | 0 to 65535 | Listen port (App Service sets it) |
+| `MAX_SECRET_TTL_HOURS` | 24 | 1 to 168 | Longest link lifetime the sender can choose. Presets above it are hidden; a value that is not a preset (e.g. 48) is offered as the longest choice. The policy pages show the resulting range |
 | `MAX_ITEMS` | 10000 | 1 to 1,000,000 | Max secrets held at once |
 | `RATE_LIMIT_PER_MIN` | 30 | 1 to 100,000 | Create/check/read requests per client per minute |
 | `MAX_TOTAL_MB` | 100 | 1 to 16384 | Max total ciphertext held in memory |

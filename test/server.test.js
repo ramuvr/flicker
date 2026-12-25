@@ -500,10 +500,10 @@ test('browser size cap maps exactly onto the server cap after AES-GCM and base64
 });
 
 test('server accepts ciphertext at exactly the cap (with a real bot-check payload) and rejects one character more', async () => {
-  const atCap = await create({ data: 'A'.repeat(MAX_CIPHERTEXT_CHARS), ttl: 604800 });
+  const atCap = await create({ data: 'A'.repeat(MAX_CIPHERTEXT_CHARS), ttl: 86400 });
   assert.strictEqual(atCap.status, 201);
   const { id } = await atCap.json();
-  assert.strictEqual((await create({ data: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 1), ttl: 604800 })).status, 400);
+  assert.strictEqual((await create({ data: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 1), ttl: 86400 })).status, 400);
   await read(id); // free memory for other tests
 });
 
@@ -546,6 +546,7 @@ test('invalid settings stop the server at startup with a clear message', () => {
     HTTPS_REDIRECT: 'maybe',
     ALTCHA_HMAC_SECRET: 'too-short',
     PORT: '99999',
+    MAX_SECRET_TTL_HOURS: '200',
   };
   for (const [name, value] of Object.entries(cases)) {
     const r = runServer({ [name]: value });
@@ -569,4 +570,52 @@ test('/healthz reports healthy only when the bot check can issue a challenge', a
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), { ok: true });
   assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+});
+
+// ---------- Link lifetime ----------
+
+test('create page offers the preset lifetimes up to 24 hours, with 24 hours preselected', async () => {
+  const html = await (await fetch(base + '/')).text();
+  const options = [...html.matchAll(/<option value="(\d+)"( selected)?>([^<]+)<\/option>/g)].map((m) => [Number(m[1]), Boolean(m[2]), m[3]]);
+  assert.deepStrictEqual(options, [
+    [300, false, '5 minutes'], [1800, false, '30 minutes'], [3600, false, '1 hour'],
+    [14400, false, '4 hours'], [43200, false, '12 hours'], [86400, true, '24 hours'],
+  ]);
+  assert.ok(!html.includes('{{'));
+});
+
+test('server accepts every offered lifetime, sets the matching expiry, and refuses longer or unlisted ones', async () => {
+  for (const ttl of [300, 1800, 3600, 14400, 43200, 86400]) {
+    const before = Date.now();
+    const res = await create({ data: CT, ttl });
+    assert.strictEqual(res.status, 201, String(ttl));
+    const { id, expiresAt } = await res.json();
+    assert.ok(Math.abs(expiresAt - (before + ttl * 1000)) < 5000, `expiry for ${ttl}`);
+    store.delete(id);
+  }
+  for (const ttl of [604800, 259200, 86401, 600, 0, -300]) {
+    assert.strictEqual((await create({ data: CT, ttl })).status, 400, String(ttl));
+  }
+});
+
+test('policy pages state the lifetime range the server allows', async () => {
+  const data = await (await fetch(base + '/data-collection')).text();
+  assert.ok(data.includes('5 minutes to 24 hours; 24 hours unless changed'));
+  const privacy = await (await fetch(base + '/privacy')).text();
+  assert.ok(privacy.includes('from 5 minutes to 24 hours (24 hours by default)'));
+});
+
+function optionsWith(env) {
+  const script = "const {server}=require('./server.js');server.listen(0,async()=>{const h=await (await fetch('http://127.0.0.1:'+server.address().port+'/')).text();" +
+    "console.log(JSON.stringify([...h.matchAll(/<option value=\"(\\d+)\"( selected)?>([^<]+)</g)].map(m=>m[3]+(m[2]?'*':''))));server.close();});";
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
+  return JSON.parse(r.stdout.trim());
+}
+
+test('operator maximum (MAX_SECRET_TTL_HOURS) controls the longest offered lifetime', () => {
+  assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '168' }),
+    ['5 minutes', '30 minutes', '1 hour', '4 hours', '12 hours', '24 hours*', '3 days', '7 days']);
+  assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '48' }),
+    ['5 minutes', '30 minutes', '1 hour', '4 hours', '12 hours', '24 hours*', '2 days']);
+  assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '2' }), ['5 minutes', '30 minutes', '1 hour', '2 hours*']);
 });

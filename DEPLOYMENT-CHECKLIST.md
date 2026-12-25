@@ -15,6 +15,7 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 
 - [ ] `OPERATOR_NAME`, `CONTACT_EMAIL`, `JURISDICTION`, `POLICY_EFFECTIVE_DATE`: your details for the policy pages.
 - [ ] `ALTCHA_HMAC_SECRET`: a long random value, e.g. the output of `openssl rand -hex 32`. Optional on one instance; keeps bot checks valid across restarts. Never commit it.
+- [ ] `MAX_SECRET_TTL_HOURS`: longest link lifetime senders can pick (default 24 hours; up to 168 = 7 days).
 - [ ] Leave the other settings at their defaults unless you have a reason (see the README configuration table).
 
 ## 3. Connect GitHub to Azure
@@ -50,6 +51,7 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 | Footer links | Each policy opens in a new tab with your details, no "not configured" placeholders |
 | `curl -sI https://<your-domain>/` | `content-security-policy`, `strict-transport-security`, `x-frame-options: DENY`, no `set-cookie` |
 | Wait 10+ minutes on the create page, then create | Works without a "bot check failed" error |
+| Expiry dropdown | 5 minutes to your maximum, 24 hours preselected; a 5-minute link says it expires 5 minutes from now |
 | Paste over 192 KB of text | Clear "too long" message; nothing is cut off silently |
 
 ## 8. Load and memory test on your plan
