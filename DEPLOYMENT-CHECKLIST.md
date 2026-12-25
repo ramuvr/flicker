@@ -18,6 +18,15 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 - [ ] `MAX_SECRET_TTL_HOURS`: longest link lifetime senders can pick (default 24 hours; up to 168 = 7 days).
 - [ ] Leave the other settings at their defaults unless you have a reason (see the README configuration table).
 
+## 2a. API keys (optional; skip to leave the API off)
+
+On **your own computer**, from the repository folder (see [docs/api.md](docs/api.md#issuing-and-revoking-keys)):
+
+- [ ] `node admin/flicker-keys.js init` once. Choose a strong passphrase and store it in your password manager. The vault is created at `~/.flicker/keys.vault`; keep an offline backup, never inside a repository.
+- [ ] `node admin/flicker-keys.js create --label "<who it is for>" [--expires YYYY-MM-DD]` for each user. Hand the printed `fk_...` key over through a secure channel (it is shown only once).
+- [ ] Paste the printed `API_KEYS` value into the app settings. To revoke: `revoke <id>`, then paste the new value.
+- [ ] Check: `printf test | FLICKER_URL=https://<your-domain> FLICKER_API_KEY=fk_... node clients/cli/flicker.js create --expires 5m` prints a link that opens once in a browser.
+
 ## 3. Connect GitHub to Azure
 
 - [ ] Create a user-assigned managed identity (or app registration) with a federated credential for `ramuvr/flicker`, entity type **Environment**, name `production`.

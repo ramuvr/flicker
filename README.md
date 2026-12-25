@@ -28,9 +28,15 @@ Other protections:
 - Bot protection on secret creation: ALTCHA proof-of-work (self-hosted, no third party, no cookies, interaction tracking off). Each solved challenge works once and expires after 10 minutes by default (`ALTCHA_TTL_SECONDS`); the policy pages show the configured value.
 - Supply chain: only `altcha` and `altcha-lib` (exact versions, lockfile, `npm audit` in CI); GitHub Actions pinned to commit SHAs and the Docker base image pinned to a digest; Dependabot proposes updates. Node.js major versions are changed deliberately and only to long-term-support releases (Dependabot does not propose them); runtime is Node 22 everywhere: App Service, CI and the Docker image.
 
+## API, command-line tool and MCP server
+
+- **Create-only API** (`POST /api/v1/secrets`), off unless the operator issues keys. Callers encrypt on their own machine, so the server still receives only ciphertext. Reference: [docs/api.md](docs/api.md), specification: [docs/openapi.yaml](docs/openapi.yaml).
+- **API keys** are created offline with `admin/flicker-keys.js`, which keeps them in an encrypted vault on the administrator's computer. The server gets only fingerprints, via `API_KEYS`. Keys can expire and be revoked.
+- **Command-line tool and MCP server** (`clients/`, run on the user's computer, never deployed): [clients/README.md](clients/README.md). The MCP server offers one tool, `create_secret_link`; there is no tool to reveal links.
+
 ## Security testing
 
-`npm test` runs 44 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting, the health check, and link lifetimes (offered presets, accepted values, operator maximum).
+`npm test` runs 66 tests covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting, the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused), and the clients (local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, MCP offers only the create tool).
 
 ## Run locally
 
@@ -39,6 +45,7 @@ Requires Node.js 20+.
 ```bash
 npm ci             # install locked dependencies
 npm start          # http://localhost:8080
+npm ci --prefix clients   # CLI/MCP dependencies, needed for their tests
 npm test           # functional + security tests
 ```
 
@@ -130,6 +137,8 @@ Every setting is checked at startup. An invalid value stops the app with `Invali
 | `MAX_TOTAL_MB` | 100 | 1 to 16384 | Max total ciphertext held in memory |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Reverse proxies in front of the app (Azure App Service, Render, etc.: 1; Cloudflare in front of Azure: 2). Set `0` only if the app is exposed directly with no proxy, otherwise clients can spoof their IP |
 | `HTTPS_REDIRECT` | on | 1/0, true/false, on/off, yes/no | Set to `0` to stop the app redirecting plain HTTP (only if another layer guarantees HTTPS) |
+| `API_KEYS` | (unset: API off) | `id:fingerprint:expiry` entries from `admin/flicker-keys.js`, comma-separated | Turns on the create-only API for those keys. Contains no usable keys. Replace the whole value after creating or revoking keys |
+| `API_RATE_LIMIT_PER_MIN` | 60 | 1 to 100,000 | API requests per key per minute |
 | `OPERATOR_NAME` | (placeholder shown) | text | Your organisation name, shown on the policy pages |
 | `CONTACT_EMAIL` | (placeholder shown) | email | Privacy / legal contact shown on the policy pages |
 | `JURISDICTION` | (placeholder shown) | text | Governing law in the Terms of Use, e.g. `England and Wales` |

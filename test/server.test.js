@@ -9,6 +9,16 @@ process.env.ALTCHA_HMAC_SECRET = 'test-hmac-secret-for-unit-tests-only-0001';
 process.env.ALTCHA_COST = '10';
 process.env.ALTCHA_COUNTER_MIN = '1';
 process.env.ALTCHA_COUNTER_MAX = '20';
+// API keys as admin/flicker-keys.js would issue them: the server gets only id:sha256:expiry.
+const keyCrypto = require('node:crypto');
+const sha = (x) => keyCrypto.createHash('sha256').update(x).digest('hex');
+const mkKey = (id) => ({ id, secret: keyCrypto.randomBytes(32).toString('base64url') });
+const API = mkKey('a1b2c3d4e5f60718');
+const RL = mkKey('b1b2c3d4e5f60718'); // used only by the rate-limit test
+const EXPIRED = mkKey('0123456789abcdef');
+const bearer = (k) => `Bearer fk_${k.id}_${k.secret}`;
+process.env.API_KEYS = [`${API.id}:${sha(API.secret)}:0`, `${RL.id}:${sha(RL.secret)}:0`, `${EXPIRED.id}:${sha(EXPIRED.secret)}:${Math.floor(Date.now() / 1000) - 60}`].join(',');
+process.env.API_RATE_LIMIT_PER_MIN = '20';
 // Hostile operator settings: must be rendered as text, never as markup.
 process.env.OPERATOR_NAME = '<script>alert(1)</script> & "Co"';
 process.env.CONTACT_EMAIL = 'privacy@example.com';
@@ -547,6 +557,8 @@ test('invalid settings stop the server at startup with a clear message', () => {
     ALTCHA_HMAC_SECRET: 'too-short',
     PORT: '99999',
     MAX_SECRET_TTL_HOURS: '200',
+    API_KEYS: 'not-a-key-entry',
+    API_RATE_LIMIT_PER_MIN: '0',
   };
   for (const [name, value] of Object.entries(cases)) {
     const r = runServer({ [name]: value });
@@ -618,4 +630,97 @@ test('operator maximum (MAX_SECRET_TTL_HOURS) controls the longest offered lifet
   assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '48' }),
     ['5 minutes', '30 minutes', '1 hour', '4 hours', '12 hours', '24 hours*', '2 days']);
   assert.deepStrictEqual(optionsWith({ MAX_SECRET_TTL_HOURS: '2' }), ['5 minutes', '30 minutes', '1 hour', '2 hours*']);
+});
+
+// ---------- Create-only API (/api/v1) ----------
+
+const apiCreate = (body, { auth = bearer(API), ip = newIp(), headers = {} } = {}) =>
+  fetch(base + '/api/v1/secrets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, ...(auth ? { Authorization: auth } : {}), ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+
+test('API: a valid key creates a secret (ciphertext only) that the web reveal returns once', async () => {
+  const res = await apiCreate({ data: CT, ttl: 3600 });
+  assert.strictEqual(res.status, 201);
+  const body = await res.json();
+  assert.match(body.id, /^[A-Za-z0-9_-]{22}$/);
+  assert.strictEqual(body.path, `/s/${body.id}`);
+  assert.ok(Math.abs(body.expiresAt - (Date.now() + 3600_000)) < 5000);
+  assert.deepStrictEqual(Object.keys(body).sort(), ['expiresAt', 'id', 'path']);
+  const first = await read(body.id);
+  assert.deepStrictEqual(await first.json(), { data: CT });
+  assert.strictEqual((await read(body.id)).status, 404);
+});
+
+test('API: missing, malformed, unknown, wrong and expired keys are refused with 401', async () => {
+  const cases = {
+    missing: null,
+    'not bearer': `Basic ${Buffer.from('a:b').toString('base64')}`,
+    malformed: 'Bearer fk_short',
+    'unknown id': bearer(mkKey('ffffffffffffffff')),
+    'wrong secret': bearer({ id: API.id, secret: keyCrypto.randomBytes(32).toString('base64url') }),
+    'hash instead of secret': `Bearer fk_${API.id}_${sha(API.secret).slice(0, 43)}`,
+  };
+  for (const [name, auth] of Object.entries(cases)) {
+    const res = await apiCreate({ data: CT, ttl: 3600 }, { auth });
+    assert.strictEqual(res.status, 401, name);
+    assert.strictEqual(res.headers.get('www-authenticate'), 'Bearer', name);
+    assert.deepStrictEqual(await res.json(), { error: 'Invalid or missing API key' }, name);
+  }
+  const expired = await apiCreate({ data: CT, ttl: 3600 }, { auth: bearer(EXPIRED) });
+  assert.strictEqual(expired.status, 401);
+  assert.deepStrictEqual(await expired.json(), { error: 'API key has expired' });
+});
+
+test('API: input is validated (ciphertext shape, allowed lifetimes, JSON content type)', async () => {
+  assert.strictEqual((await apiCreate({ data: 'plain text secret!', ttl: 3600 })).status, 400);
+  assert.strictEqual((await apiCreate({ data: 'A'.repeat(10), ttl: 3600 })).status, 400);
+  assert.strictEqual((await apiCreate({ data: 'A'.repeat(256 * 1024 + 1), ttl: 3600 })).status, 400);
+  const ttl = await apiCreate({ data: CT, ttl: 604800 });
+  assert.strictEqual(ttl.status, 400);
+  assert.match((await ttl.json()).error, /allowed values \(seconds\): 300, 1800, 3600, 14400, 43200, 86400/);
+  assert.strictEqual((await apiCreate(JSON.stringify({ data: CT, ttl: 3600 }), { headers: { 'Content-Type': 'text/plain' } })).status, 415);
+  assert.strictEqual((await apiCreate('{not json')).status, 400);
+});
+
+test('API: /api/v1/limits tells clients the allowed lifetimes and size cap', async () => {
+  const res = await fetch(base + '/api/v1/limits', { headers: { Authorization: bearer(API), 'X-Forwarded-For': newIp() } });
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { ttls: [300, 1800, 3600, 14400, 43200, 86400], defaultTtl: 86400, maxCiphertextChars: 262144, maxPlaintextBytes: 196580 });
+  assert.strictEqual((await fetch(base + '/api/v1/limits')).status, 401);
+});
+
+test('API: per-key rate limit applies, independent of client address', async () => {
+  const statuses = [];
+  for (let i = 0; i < 22; i++) statuses.push((await apiCreate({ data: CT, ttl: 300 }, { auth: bearer(RL), ip: newIp() })).status);
+  assert.deepStrictEqual(statuses.slice(0, 20), Array(20).fill(201));
+  assert.deepStrictEqual(statuses.slice(20), [429, 429]);
+});
+
+test('API: 10 failed authentications from one address lock it out for a minute, even with a valid key', async () => {
+  const ip = newIp();
+  for (let i = 0; i < 10; i++) assert.strictEqual((await apiCreate({ data: CT, ttl: 300 }, { ip, auth: bearer(mkKey('ffffffffffffffff')) })).status, 401);
+  assert.strictEqual((await apiCreate({ data: CT, ttl: 300 }, { ip })).status, 429, 'valid key from the locked-out address');
+  assert.strictEqual((await apiCreate({ data: CT, ttl: 300 }, { ip: newIp() })).status, 201, 'other addresses unaffected');
+});
+
+test('API: refused over plain HTTP, unknown paths 404, no CORS, key never echoed', async () => {
+  const plain = await apiCreate({ data: CT, ttl: 300 }, { headers: { 'X-Forwarded-Proto': 'http' } });
+  assert.strictEqual(plain.status, 403);
+  for (const [method, p] of [['GET', '/api/v1/secrets'], ['POST', '/api/v1/secrets/AAAAAAAAAAAAAAAAAAAAAA'], ['GET', '/api/v1/nope'], ['DELETE', '/api/v1/secrets']]) {
+    assert.strictEqual((await fetch(base + p, { method, headers: { Authorization: bearer(API), 'X-Forwarded-For': newIp() } })).status, 404, `${method} ${p}`);
+  }
+  const pre = await fetch(base + '/api/v1/secrets', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization' } });
+  assert.strictEqual(pre.headers.get('access-control-allow-origin'), null);
+  const bad = await apiCreate({ data: CT, ttl: 300 }, { auth: bearer({ id: API.id, secret: 'X'.repeat(43) }) });
+  assert.ok(!(await bad.text()).includes('X'.repeat(43)));
+});
+
+test('API: switched off (404 everywhere) when API_KEYS is not set', () => {
+  const script = "const {server}=require('./server.js');server.listen(0,async()=>{const b='http://127.0.0.1:'+server.address().port;" +
+    "const a=await fetch(b+'/api/v1/limits');const c=await fetch(b+'/api/v1/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});console.log(a.status+','+c.status);server.close();});";
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 5000 });
+  assert.strictEqual(r.stdout.trim(), '404,404');
 });

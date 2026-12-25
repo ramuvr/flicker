@@ -80,6 +80,23 @@ if (ALTCHA_COUNTER_MIN > ALTCHA_COUNTER_MAX) {
 // How long a challenge stays valid (seconds). Sent to the browser in X-Challenge-TTL.
 const ALTCHA_TTL_SECONDS = intSetting('ALTCHA_TTL_SECONDS', 600, 30, 3600);
 
+// API keys for the create-only API (/api/v1). Generated offline with admin/flicker-keys.js;
+// the server receives only "id:sha256(secret):expiresUnix" entries (0 = no expiry), never a
+// usable key. Empty or unset = the API is switched off and /api/v1/* answers 404.
+const API_KEY_MAP = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0 }
+for (const entry of String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean)) {
+  const m = entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})$/);
+  if (!m) {
+    configErrors.push(`API_KEYS contains an entry that is not "id:hash:expiry" as produced by admin/flicker-keys.js (starts ${JSON.stringify(entry.slice(0, 8))})`);
+  } else if (API_KEY_MAP.has(m[1])) {
+    configErrors.push(`API_KEYS lists key id ${m[1]} twice`);
+  } else {
+    API_KEY_MAP.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000 });
+  }
+}
+const API_RATE_LIMIT_PER_MIN = intSetting('API_RATE_LIMIT_PER_MIN', 60, 1, 100000);
+const API_AUTH_FAILURES_PER_MIN = 10; // per client address, then 429 until the minute is up
+
 if (configErrors.length) {
   const message = `Invalid configuration:\n  - ${configErrors.join('\n  - ')}`;
   if (require.main === module) {
@@ -150,7 +167,7 @@ function removeSecret(id) {
 
 // Fixed-window per-client rate limiter (create, check and read requests).
 const hits = new Map();
-function rateLimited(client) {
+function rateLimited(client, limit = RATE_LIMIT_PER_MIN) {
   const now = Date.now();
   const entry = hits.get(client);
   if (!entry || now - entry.start > 60_000) {
@@ -160,7 +177,7 @@ function rateLimited(client) {
     return false;
   }
   entry.count += 1;
-  return entry.count > RATE_LIMIT_PER_MIN;
+  return entry.count > limit;
 }
 
 // Sweep expired secrets and stale rate-limit entries every minute.
@@ -374,6 +391,89 @@ function enforceHttps(req, res, route) {
   return true;
 }
 
+// ---------- API key authentication (/api/v1) ----------
+const API_KEY_RE = /^fk_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
+const DUMMY_HASH = crypto.createHash('sha256').update('no-such-key').digest();
+const authFailures = new Map(); // client -> { start, count }
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, e] of authFailures) if (now - e.start > 60_000) authFailures.delete(k);
+}, 60_000).unref();
+
+function tooManyAuthFailures(client) {
+  const e = authFailures.get(client);
+  return Boolean(e && Date.now() - e.start <= 60_000 && e.count >= API_AUTH_FAILURES_PER_MIN);
+}
+function recordAuthFailure(client) {
+  const now = Date.now();
+  const e = authFailures.get(client);
+  if (!e || now - e.start > 60_000) {
+    if (authFailures.size < MAX_TRACKED_CLIENTS) authFailures.set(client, { start: now, count: 1 });
+  } else {
+    e.count += 1;
+  }
+}
+
+// Returns { keyId } for a valid, unexpired key, or { status, error }.
+function authenticate(req) {
+  const client = clientKey(req);
+  if (tooManyAuthFailures(client)) return { status: 429, error: 'Too many failed authentication attempts; try again in a minute' };
+  const header = String(req.headers.authorization || '');
+  const m = header.match(/^Bearer (\S+)$/);
+  const parts = m && m[1].match(API_KEY_RE);
+  const record = parts ? API_KEY_MAP.get(parts[1]) : undefined;
+  // Always hash and compare, so a wrong id and a wrong secret take the same time.
+  const presented = crypto.createHash('sha256').update(parts ? parts[2] : header).digest();
+  const matches = crypto.timingSafeEqual(presented, record ? record.hash : DUMMY_HASH) && Boolean(record);
+  if (!matches) {
+    recordAuthFailure(client);
+    return { status: 401, error: 'Invalid or missing API key' };
+  }
+  if (record.expiresAt && record.expiresAt <= Date.now()) {
+    recordAuthFailure(client);
+    return { status: 401, error: 'API key has expired' };
+  }
+  return { keyId: parts[1] };
+}
+
+function validCiphertext(data) {
+  return typeof data === 'string' && data.length >= MIN_CIPHERTEXT_CHARS && data.length <= MAX_CIPHERTEXT_BYTES && B64URL_RE.test(data);
+}
+
+function storeSecret(data, ttl) {
+  const id = crypto.randomBytes(16).toString('base64url'); // 128 bits, 22 chars
+  const expiresAt = Date.now() + ttl * 1000;
+  store.set(id, { data, expiresAt });
+  totalBytes += data.length;
+  return { id, expiresAt };
+}
+const atCapacity = (data) => store.size >= MAX_ITEMS || totalBytes + data.length > MAX_TOTAL_BYTES;
+
+// Create-only API for scripts, the CLI and the MCP server. Callers encrypt before sending,
+// exactly like the web page: the server receives ciphertext only and never the key.
+async function handleApi(req, res, route) {
+  if (API_KEY_MAP.size === 0) return send(res, 404, { error: 'Not found' });
+  const isCreate = route === '/api/v1/secrets' && req.method === 'POST';
+  const isLimits = route === '/api/v1/limits' && req.method === 'GET';
+  if (!isCreate && !isLimits) return send(res, 404, { error: 'Not found' });
+
+  const auth = authenticate(req);
+  if (auth.error) return send(res, auth.status, { error: auth.error }, undefined, auth.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {});
+  if (rateLimited(`apikey:${auth.keyId}`, API_RATE_LIMIT_PER_MIN)) return send(res, 429, { error: 'Rate limit for this API key reached; try again in a minute' });
+
+  if (isLimits) {
+    return send(res, 200, { ttls: ALLOWED_TTLS, defaultTtl: DEFAULT_TTL, maxCiphertextChars: MAX_CIPHERTEXT_BYTES, maxPlaintextBytes: Math.floor((MAX_CIPHERTEXT_BYTES * 3) / 4) - 28 });
+  }
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
+  const body = await readJson(req, MAX_BODY_BYTES);
+  const { data, ttl } = body || {};
+  if (!validCiphertext(data)) return send(res, 400, { error: 'Invalid payload: data must be base64url ciphertext (IV + AES-256-GCM output)' });
+  if (!ALLOWED_TTLS.includes(ttl)) return send(res, 400, { error: `Invalid ttl; allowed values (seconds): ${ALLOWED_TTLS.join(', ')}` });
+  if (atCapacity(data)) return send(res, 503, { error: 'Server is at capacity, try later' });
+  const { id, expiresAt } = storeSecret(data, ttl);
+  return send(res, 201, { id, path: `/s/${id}`, expiresAt });
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const route = url.pathname;
@@ -391,6 +491,8 @@ async function handle(req, res) {
     return send(res, 200, staticCache[key], STATIC[key][1]);
   }
 
+  if (route.startsWith('/api/v1/')) return handleApi(req, res, route);
+
   if (route === '/api/challenge' && req.method === 'GET') {
     if (rateLimited(clientKey(req))) return send(res, 429, { error: 'Too many requests' });
     return send(res, 200, await createChallenge(), undefined, { 'X-Challenge-TTL': String(ALTCHA_TTL_SECONDS) });
@@ -402,27 +504,13 @@ async function handle(req, res) {
 
     const body = await readJson(req, MAX_BODY_BYTES);
     const { data, ttl, altcha: altchaPayload } = body || {};
-    if (
-      typeof data !== 'string' ||
-      data.length < MIN_CIPHERTEXT_CHARS ||
-      data.length > MAX_CIPHERTEXT_BYTES ||
-      !B64URL_RE.test(data)
-    ) {
-      return send(res, 400, { error: 'Invalid payload' });
-    }
+    if (!validCiphertext(data)) return send(res, 400, { error: 'Invalid payload' });
     if (!ALLOWED_TTLS.includes(ttl)) return send(res, 400, { error: 'Invalid expiry' });
     if (!(await verifyAltcha(altchaPayload))) {
       return send(res, 403, { error: 'Bot check failed. Please wait for the check to finish, or reload the page and try again.' });
     }
-    if (store.size >= MAX_ITEMS || totalBytes + data.length > MAX_TOTAL_BYTES) {
-      return send(res, 503, { error: 'Server is at capacity, try later' });
-    }
-
-    const id = crypto.randomBytes(16).toString('base64url'); // 128 bits, 22 chars
-    const expiresAt = Date.now() + ttl * 1000;
-    store.set(id, { data, expiresAt });
-    totalBytes += data.length;
-    return send(res, 201, { id, expiresAt });
+    if (atCapacity(data)) return send(res, 503, { error: 'Server is at capacity, try later' });
+    return send(res, 201, storeSecret(data, ttl));
   }
 
   const m = route.match(/^\/api\/secrets\/([^/]+)$/);
