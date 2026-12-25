@@ -27,7 +27,9 @@ test('init refuses a short passphrase, then creates an owner-only encrypted vaul
   assert.match(short.stderr, /at least 12 characters/);
   const ok = run(['init']);
   assert.strictEqual(ok.status, 0, ok.stderr);
-  assert.strictEqual(fs.statSync(vault).mode & 0o777, 0o600);
+  // Owner-only permission bits exist on Linux and macOS. Windows ignores them and protects
+  // the file through its folder's access list (the user profile is private by default).
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(vault).mode & 0o777, 0o600);
   const v = JSON.parse(fs.readFileSync(vault, 'utf8'));
   assert.strictEqual(v.format, 'flicker-keys-vault');
   assert.strictEqual(v.kdf.name, 'scrypt');
