@@ -1,6 +1,6 @@
 # API key management (administrator guide)
 
-How to issue, sell, change, revoke and account for API keys, and how to look after the key vault. Everything here runs on the administrator's own computer with `admin/flicker-keys.js`. The tool makes no network connections, and the vault never goes to the web server.
+How to issue, sell, change, revoke and account for API keys, how to plan maintenance, and how to look after the key vault. Everything here runs on the administrator's own computer with `admin/flicker-keys.js`. The tool makes no network connections, and the vault never goes to the web server.
 
 API reference for callers: [api.md](api.md). Command-line tool for customers: [../clients/README.md](../clients/README.md).
 
@@ -9,11 +9,36 @@ API reference for callers: [api.md](api.md). Command-line tool for customers: [.
 | Piece | Where it lives | What it holds |
 | --- | --- | --- |
 | Key vault (`keys.vault`) | Your computer, plus backups on drives you control | Encrypted (AES-256-GCM, passphrase via scrypt): each key's id, label (customer), reference (order or invoice), plan, dates, SHA-256 fingerprint; plan definitions; imported monthly usage |
-| `API_KEYS` app setting | Azure App Service (or your container's environment) | One entry per active key: `id:fingerprint:expiry`, plus `:ratePerMinute:monthlyQuota` when the key has a plan. No usable keys, no customer names |
+| Keys file (`KEYS_FILE`, recommended) or `API_KEYS` app setting | Server disk, e.g. `/home/data/flicker-keys.json` (or the app setting) | One entry per active key: `id:fingerprint:expiry`, plus `:ratePerMinute:monthlyQuota` when the key has a plan. The keys file also lists plans you mark public (name, limits, note) for the optional API access page. No usable keys, no customer names |
+| Maintenance file (`MAINTENANCE_FILE`) | Server disk, e.g. `/home/data/flicker-maintenance.json` | One planned maintenance window: start, expected end, optional note |
 | `USAGE_FILE` | Server disk (on Azure, under `/home`) | Links created per key id per calendar month (UTC), for the last 13 months. No keys, names, addresses, times or content |
 | The key itself (`fk_<id>_<secret>`) | Only with the customer | Shown once by `create`; stored nowhere by you or the server |
 
-The server never needs your computer: it runs from `API_KEYS` alone. Your computer is needed only to issue or change keys and to produce usage reports.
+The server never needs your computer: it runs from the keys file (or `API_KEYS`) alone. Your computer is needed only to issue or change keys, plan maintenance and produce usage reports.
+
+### Keys file or `API_KEYS`?
+
+| | Keys file (`KEYS_FILE`) | `API_KEYS` app setting |
+| --- | --- | --- |
+| Applying a change | Upload the file; the server picks it up within `CONTROL_FILE_CHECK_SECONDS` (default 15 s) | Paste into Azure; App Service restarts the app |
+| Unread secrets | Kept | **Deleted** by the restart |
+| Monthly counts without `USAGE_FILE` | Kept | Reset by the restart |
+| Plans on the API access page | Yes (plans marked public) | No |
+
+Use the keys file. `API_KEYS` stays for simple setups; the server refuses to start with both set. To switch: set `KEYS_FILE=/home/data/flicker-keys.json`, remove `API_KEYS`, and upload the file first (both settings changes restart the app once).
+
+### Uploading a file to the server (no restart)
+
+The tool prints this command after every change. It uses the Azure CLI (`az login` first):
+
+```bash
+az webapp deploy --resource-group <group> --name <app> --type static --clean false --restart false \
+  --src-path flicker-keys.json --target-path /home/data/flicker-keys.json
+```
+
+`--restart false` stops the deployment restarting the app, and `--clean false` leaves the other files in the folder alone. If your Azure CLI refuses the target folder, upload the file with Kudu's file browser instead (App Service > Development Tools > Advanced Tools > Go), into `/home/data`. Delete the local copy after uploading if you like; you can write it again with `export --file` at any time.
+
+The server checks the file's time and size every few seconds. An invalid file (wrong format, a pasted raw key, half-uploaded) is ignored, the previous keys stay in force, and the log says why without showing the content. On containers outside Azure, mount a volume and copy the file into it.
 
 ## First-time setup
 
@@ -41,7 +66,8 @@ node admin/flicker-keys.js plan set unlimited --rate 300 --quota 0 --note "contr
 node admin/flicker-keys.js plan list
 ```
 
-- Running `plan set` on an existing plan changes it, and prints a new `API_KEYS` value if active keys use it. Paste it into the server for the change to apply.
+- Running `plan set` on an existing plan changes it. Run `export --file` and upload the file for the change to apply (or paste the printed `API_KEYS` value).
+- `--public yes` lists the plan, with its limits and note, on the optional API access page (`API_ACCESS_PAGE=1`). Plans are private by default; `--public no` hides one again. Only plans in the keys file are shown, so the page needs `KEYS_FILE`.
 - `plan remove NAME` works only when no unrevoked key uses the plan.
 - Keys without a plan use the server defaults: `API_RATE_LIMIT_PER_MIN` and no monthly quota (for your own scripts).
 
@@ -53,10 +79,12 @@ node admin/flicker-keys.js create --label "Acme Pty Ltd" --ref INV-1001 --plan s
 
 1. The tool prints the key once (`fk_...`) and the new `API_KEYS` value.
 2. Send the key to the customer through a secure channel (for example a one-time link from this service, with the customer's email address sent separately). Never email it in plain text with the customer's name.
-3. In Azure: App Service > Settings > Environment variables > `API_KEYS` > paste the whole new value > Apply. The app restarts (a few seconds) and the key works.
+3. Apply it: `node admin/flicker-keys.js export --file flicker-keys.json`, then upload the file (see [Uploading a file](#uploading-a-file-to-the-server-no-restart)). The key works within about 15 seconds, with no restart. (With `API_KEYS` instead: App Service > Settings > Environment variables > `API_KEYS` > paste the whole value > Apply; the app restarts and unread secrets are lost.)
 4. Keep billing and contact details in your billing system. In the vault, keep only a label and a reference that link to it.
 
 `--expires` is the last day the key works (end of that day, UTC). Use the end of the paid period; leave it out for keys with no end date.
+
+Requests from the optional API access page arrive as ordinary emails at `CONTACT_EMAIL` (name, email, organisation, plan, term, expected volume, how and what for). The website stores nothing; reply, agree the price and payment, then issue the key as above. Delete request emails you no longer need, as the privacy policy says.
 
 ## Changing a customer
 
@@ -68,7 +96,7 @@ node admin/flicker-keys.js update <id> --label "Acme Group" --ref INV-2044
 node admin/flicker-keys.js show <id>
 ```
 
-Each change prints a new `API_KEYS` value; paste it into the server. The customer keeps the same key.
+After each change, run `export --file` and upload the file (or paste the printed `API_KEYS` value). The customer keeps the same key.
 
 ## Revoking a key
 
@@ -76,9 +104,9 @@ Each change prints a new `API_KEYS` value; paste it into the server. The custome
 node admin/flicker-keys.js revoke <id>
 ```
 
-Then paste the printed `API_KEYS` value into the server. The key stops working when the app restarts. Revoke when a customer stops paying, breaches the terms, or reports the key exposed (issue a replacement with `create`). Revoked keys stay in the vault for your records.
+Then run `export --file` and upload the file: the key stops working within about 15 seconds. (With `API_KEYS`: paste the printed value; the key stops working when the app restarts.) Revoke when a customer stops paying, breaches the terms, or reports the key exposed (issue a replacement with `create`). Revoked keys stay in the vault for your records.
 
-**Emergency without the vault:** remove that key's entry (it starts with the key id) from `API_KEYS` in Azure. You can tidy the vault later with `revoke`.
+**Emergency without the vault:** download the keys file (Kudu, as for the usage file below), delete the line that starts with the key id, and upload it again; or remove that key's entry from `API_KEYS` in Azure. You can tidy the vault later with `revoke`.
 
 ## Monthly usage and billing
 
@@ -98,7 +126,33 @@ To get the figures into your vault (for example on the 1st of each month):
 
 Importing the same or an older file again is harmless: the higher count wins. The server keeps 13 months; the vault keeps everything you import.
 
-Quotas reset on the 1st of each month (UTC). If `USAGE_FILE` is not set, counts live in memory only and reset whenever the app restarts, including every `API_KEYS` change: set it before selling keys.
+Quotas reset on the 1st of each month (UTC). If `USAGE_FILE` is not set, counts live in memory only and reset whenever the app restarts (including every `API_KEYS` change; keys file changes do not restart): set it before selling keys.
+
+## Planned maintenance
+
+A restart deletes every unread secret. Restarts happen when you change an App Service setting, redeploy, scale, or when Azure maintains the platform. For work you plan, tell visitors in advance and stop new links being lost:
+
+```bash
+node admin/flicker-keys.js maintenance schedule --from "2027-01-10 09:00" --until "2027-01-10 10:00" --note "Moving to a bigger server"
+```
+
+Times without a zone are your computer's local time; `now` and ISO times with `Z` or an offset also work. `--until` (when you expect to be back) is required: it is shown to visitors. Upload the written `flicker-maintenance.json` to `/home/data/` (same command as the keys file, `--target-path /home/data/flicker-maintenance.json`). From then on:
+
+| When | What visitors and callers see |
+| --- | --- |
+| Before the start | A banner with the times. Only lifetimes that end before the start are offered (web page and `GET /api/v1/limits`); longer ones are refused with a clear message |
+| Shortly before the start (less than the shortest lifetime) and during the window | Home page: "Flicker is under maintenance" (or "about to start"), down since, expected back, your note; HTTP 503 with `Retry-After`. API: 503 with the same times. Existing links still open until the server actually restarts. `/healthz` stays 200, so the platform does not treat the app as broken |
+| After `--until` | Normal service, by itself |
+
+During the work:
+
+```bash
+node admin/flicker-keys.js maintenance extend --until "2027-01-10 11:30"   # running late: upload again
+node admin/flicker-keys.js maintenance end                                 # finished early or cancelled: upload again
+node admin/flicker-keys.js maintenance show
+```
+
+Limits: the page is served by the app, so it shows only while the app runs. If you stop the app, or while it restarts, visitors see the host's own error page. Times are shown in each visitor's time zone (UTC is written next to them).
 
 ## Backups
 
@@ -137,10 +191,10 @@ The vault is re-encrypted and the old `.bak` is removed. Older backups still ope
 
 | Situation | What to do |
 | --- | --- |
-| Vault lost, backup exists | Copy the newest backup into place, run `verify`, then `export` and compare with `API_KEYS` in Azure. Re-create any keys issued after that backup |
-| Vault and all backups lost | Existing keys keep working. Create a new vault and plans, issue new keys to customers, then replace `API_KEYS` (old keys stop working) |
+| Vault lost, backup exists | Copy the newest backup into place, run `verify`, then `export` and compare with the keys file (or `API_KEYS`) on the server. Re-create any keys issued after that backup |
+| Vault and all backups lost | Existing keys keep working. Create a new vault and plans, issue new keys to customers, then replace the keys file (old keys stop working) |
 | Passphrase forgotten | Same as losing the vault: the encryption cannot be bypassed |
-| Key leaked | `revoke` it, update `API_KEYS`, issue a replacement with `create` |
+| Key leaked | `revoke` it, upload the new keys file, issue a replacement with `create` |
 | Vault file damaged | `verify` reports it; restore `keys.vault.bak` or a backup |
 
 ## Command reference
@@ -148,15 +202,17 @@ The vault is re-encrypted and the old `.bak` is removed. Older backups still ope
 | Command | Purpose |
 | --- | --- |
 | `init` | Create an empty vault |
-| `plan set NAME --rate N --quota N [--note TEXT]` | Add or change a plan |
+| `plan set NAME --rate N --quota N [--note TEXT] [--public yes\|no]` | Add or change a plan; public plans show on the API access page |
 | `plan list`, `plan remove NAME` | List or remove plans |
 | `create --label TEXT [--plan NAME] [--ref TEXT] [--expires YYYY-MM-DD]` | Issue a key (shown once) |
 | `update ID [--plan NAME\|none] [--expires DATE\|never] [--label TEXT] [--ref TEXT]` | Change a key's plan, expiry or details |
 | `list [--csv]`, `show ID` | See keys |
 | `revoke ID` | Stop a key |
-| `export` | Print `API_KEYS` for all active keys |
+| `export [--file PATH]` | Print `API_KEYS` for all active keys, or write the keys file to upload |
+| `maintenance schedule --from WHEN --until WHEN [--note TEXT]` | Plan a maintenance window (end required) |
+| `maintenance extend --until WHEN`, `maintenance end`, `maintenance show` | Change, end or check it (all take `--file PATH`; default `flicker-maintenance.json` here) |
 | `usage import FILE`, `usage report [--month YYYY-MM] [--csv]` | Usage and billing |
 | `backup --to FOLDER`, `verify` | Backups and checks |
 | `passphrase` | Change the vault passphrase |
 
-Settings: `FLICKER_VAULT` (vault file or folder), `FLICKER_VAULT_PASSPHRASE` (automation only; environment variables can be read by other local programs).
+The `maintenance` commands need no vault or passphrase. Settings: `FLICKER_VAULT` (vault file or folder), `FLICKER_VAULT_PASSPHRASE` (automation only; environment variables can be read by other local programs).

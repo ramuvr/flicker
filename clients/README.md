@@ -7,6 +7,8 @@ Both run on **your own computer**, not on the web server. They encrypt the secre
 | `FLICKER_URL` | The site address, e.g. `https://secrets.example.com` (HTTPS required; `http://localhost` allowed for testing) |
 | `FLICKER_API_KEY` | An API key from the site's administrator (`fk_...`) |
 
+If the site shows an "API access" link in its footer, request a key there (it opens a ready-made email to the administrator). During planned maintenance the site refuses new links with a message giving the expected end time; shortly before it, only expiries that end before the maintenance starts are accepted (choose a shorter `--expires`).
+
 Requires Node.js 22 or later (26 recommended). From the repository folder:
 
 ```bash

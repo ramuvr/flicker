@@ -722,12 +722,15 @@ test('policy pages explain links to other websites', async () => {
   }
 });
 
-test('policy pages describe API usage counts, offline customer records and paid plans', async () => {
+test('policy pages describe API usage counts, offline customer records, paid plans, emailed key requests and maintenance', async () => {
   const dc = await (await fetch(base + '/data-collection')).text();
   assert.match(dc, /links created per API key ID, per calendar month/);
   assert.match(dc, /offline, encrypted key records/);
   assert.match(await (await fetch(base + '/privacy')).text(), /number of links created with each key per calendar month/);
   assert.match(await (await fetch(base + '/terms')).text(), /Paid API access/);
+  assert.match(await (await fetch(base + '/privacy')).text(), /API key requests \(only if you send one\)/);
+  assert.match(dc, /API key requests you send us/);
+  assert.match(await (await fetch(base + '/terms')).text(), /planned maintenance we may pause the creation of new secrets/);
 });
 
 // ---------- Create-only API (/api/v1) ----------
