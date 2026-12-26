@@ -141,7 +141,7 @@ test('plans: set validates limits, keys on a plan export rate and quota, keys wi
   const contractor = entries.find((e) => !e.startsWith(sold.id));
   assert.strictEqual(contractor.split(':').length, 3, 'keys without a plan keep the old format');
   const plans = run(['plan', 'list']).stdout;
-  assert.match(plans, /basic\s+30\/min\s+1000 links\/month\s+1 active keys\s+A\$9\/month/);
+  assert.match(plans, /basic\s+30\/min\s+1000 links\/month\s+1 active keys\s+private\s+A\$9\/month/);
   assert.match(plans, /pro\s+120\/min\s+unlimited/);
   assert.ok(!fs.readFileSync(vault, 'utf8').includes('Acme'), 'customer details encrypted');
 });

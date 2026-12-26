@@ -44,7 +44,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '503': { $ref: '#/components/responses/Error' }
+        '503':
+          description: Server memory cap reached, or planned maintenance (body includes maintenance; Retry-After gives seconds until the expected end)
+          headers:
+            Retry-After:
+              description: Seconds until the expected end of maintenance (maintenance only)
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/limits:
     get:
       operationId: getLimits
@@ -109,15 +118,27 @@ components:
           description: Expiry, milliseconds since 1970-01-01 UTC.
     Limits:
       type: object
-      required: [ttls, defaultTtl, maxCiphertextChars, maxPlaintextBytes]
+      required: [ttls, defaultTtl, maxCiphertextChars, maxPlaintextBytes, maintenance]
       properties:
         ttls:
           type: array
+          description: Allowed lifetimes in seconds. Before planned maintenance, only those that end before it starts; empty while new links are paused.
           items: { type: integer }
           examples: [[300, 1800, 3600, 14400, 43200, 86400]]
-        defaultTtl: { type: integer, examples: [86400] }
+        defaultTtl: { type: [integer, 'null'], description: null only while new links are paused, examples: [86400] }
         maxCiphertextChars: { type: integer, examples: [262144] }
         maxPlaintextBytes: { type: integer, examples: [196580] }
+        maintenance:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Maintenance'
+    Maintenance:
+      type: object
+      description: Planned maintenance window, milliseconds since 1970-01-01 UTC.
+      required: [from, until]
+      properties:
+        from: { type: integer }
+        until: { type: integer, description: Expected end }
     Usage:
       type: object
       required: [month, linksCreated, monthlyQuota, remaining, ratePerMinute, keyExpiresAt]
@@ -133,6 +154,7 @@ components:
       required: [error]
       properties:
         error: { type: string }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
   responses:
     Error:
       description: Error

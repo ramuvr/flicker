@@ -235,3 +235,26 @@ th { background: var(--panel-head); }
 /* Bot check widget */
 .altcha-slot { margin: 0 0 4px; }
 .altcha-slot:empty { display: none; }
+
+/* Maintenance banner and page */
+.maint-banner {
+  background: var(--notice-bg); color: var(--notice-text);
+  border: 1px solid var(--notice-border); border-radius: var(--radius-sm);
+  padding: 12px 16px; margin: 0 0 24px;
+}
+.layout.single { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.maint-times { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 16px; }
+.maint-times dt { font-weight: 600; }
+.maint-times dd { margin: 0; }
+
+/* API access page */
+#request input:not([type="checkbox"]), #request select, #request textarea { margin-bottom: 14px; }
+#request select { width: 100%; }
+.checks { border: 0; padding: 0; margin: 0 0 14px; }
+.checks legend { font-weight: 600; font-size: 14px; margin: 0 0 6px; padding: 0; }
+.checks label, label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 0 0 6px; }
+.checks input, label.check input { width: 16px; height: 16px; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+#ready { margin-top: 28px; }
+table.plans { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.plans th, table.plans td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.plans th { color: var(--muted); font-weight: 600; }

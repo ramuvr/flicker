@@ -722,12 +722,15 @@ test('policy pages explain links to other websites', async () => {
   }
 });
 
-test('policy pages describe API usage counts, offline customer records and paid plans', async () => {
+test('policy pages describe API usage counts, offline customer records, paid plans, emailed key requests and maintenance', async () => {
   const dc = await (await fetch(base + '/data-collection')).text();
   assert.match(dc, /links created per API key ID, per calendar month/);
   assert.match(dc, /offline, encrypted key records/);
   assert.match(await (await fetch(base + '/privacy')).text(), /number of links created with each key per calendar month/);
   assert.match(await (await fetch(base + '/terms')).text(), /Paid API access/);
+  assert.match(await (await fetch(base + '/privacy')).text(), /API key requests \(only if you send one\)/);
+  assert.match(dc, /API key requests you send us/);
+  assert.match(await (await fetch(base + '/terms')).text(), /planned maintenance we may pause the creation of new secrets/);
 });
 
 // ---------- Create-only API (/api/v1) ----------
@@ -786,7 +789,7 @@ test('API: input is validated (ciphertext shape, allowed lifetimes, JSON content
 test('API: /api/v1/limits tells clients the allowed lifetimes and size cap', async () => {
   const res = await fetch(base + '/api/v1/limits', { headers: { Authorization: bearer(API), 'X-Forwarded-For': newIp() } });
   assert.strictEqual(res.status, 200);
-  assert.deepStrictEqual(await res.json(), { ttls: [300, 1800, 3600, 14400, 43200, 86400], defaultTtl: 86400, maxCiphertextChars: 262144, maxPlaintextBytes: 196580 });
+  assert.deepStrictEqual(await res.json(), { ttls: [300, 1800, 3600, 14400, 43200, 86400], defaultTtl: 86400, maxCiphertextChars: 262144, maxPlaintextBytes: 196580, maintenance: null });
   assert.strictEqual((await fetch(base + '/api/v1/limits')).status, 401);
 });
 

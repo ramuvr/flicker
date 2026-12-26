@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Maintenance - Flicker</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="/" aria-label="Flicker home">
+        <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="1.5" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+        <span>Flicker</span>
+      </a>
+    </div>
+  </header>
+  <div class="stage">
+    <main class="layout single">
+      <section class="panel">
+        <h1 class="panel-title">{{HEADING}}</h1>
+        <div class="panel-body">
+          <dl class="maint-times">
+            <dt>{{SINCE_LABEL}}</dt><dd>{{SINCE}}</dd>
+            <dt>Expected back</dt><dd>{{UNTIL}}</dd>
+          </dl>
+          {{NOTE}}
+          <p>New secrets cannot be created until then. If you already have a link, you can still try to open it; unopened links may stop working when the server restarts, so ask the sender for a new one if yours no longer works.</p>
+          <p class="muted">Times are shown in your time zone (UTC: {{SINCE_UTC}} to {{UNTIL_UTC}}).</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer class="statusbar">
+    <div class="statusbar-inner">
+      <span>End-to-end encrypted in your browser. No accounts, no cookies, no logs.</span>
+      <nav aria-label="Legal">
+        <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+        <span aria-hidden="true">·</span>
+        <a href="/data-collection" target="_blank" rel="noopener noreferrer">Data Collection Policy</a>
+        <span aria-hidden="true">·</span>
+        <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a>
+        <span class="sr-only">(each opens in a new window)</span>
+      </nav>
+    </div>
+  </footer>
+  <script src="/local-time.js" defer></script>
+</body>
+</html>

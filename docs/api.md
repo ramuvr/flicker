@@ -34,6 +34,18 @@ Must match the browser exactly, or recipients cannot open the link:
 
 Plaintext limit: 196,580 bytes (so `data` is at most 262,144 characters).
 
+`data` must be this ciphertext. Plain text, spaces, `+`, `/` or `=` are refused with `400`; the server checks only the format (it cannot decrypt anything), so any well-formed base64url string of the right length is accepted, but only correctly encrypted data can be opened by the recipient. The command-line tool, MCP server and client library do all of this for you.
+
+### Trying the API in Postman (or any HTTP tool)
+
+Postman cannot encrypt, so produce `data` and the key on your own computer first, for example:
+
+```bash
+node -e "const c=require('crypto');const k=c.randomBytes(32),iv=c.randomBytes(12);const x=c.createCipheriv('aes-256-gcm',k,iv);const ct=Buffer.concat([iv,x.update(process.argv[1],'utf8'),x.final(),x.getAuthTag()]);console.log('data:',ct.toString('base64url'));console.log('key: ',k.toString('base64url'))" "hello from Postman"
+```
+
+Send `data` in the request body, then open `<site>` + `path` + `#` + the printed key. A request whose `data` you typed by hand will be accepted if it is well-formed, but the link will show an error when opened, because it does not decrypt.
+
 ## Endpoints
 
 ### `POST /api/v1/secrets`
@@ -61,21 +73,23 @@ Response `201`:
 
 | Status | Meaning |
 | --- | --- |
-| 400 | Invalid JSON, `data` not valid ciphertext, or `ttl` not allowed (the message lists allowed values) |
+| 400 | Invalid JSON, `data` not valid ciphertext (the message explains the format), or `ttl` not allowed (the message lists allowed values; before planned maintenance, lifetimes that would end after it starts are refused) |
 | 401 | Missing, invalid or expired key |
 | 403 | Request made over plain HTTP |
 | 413 | Body too large |
 | 415 | `Content-Type` is not `application/json` |
 | 429 | Per-key rate limit, monthly quota reached (`Monthly quota for this API key reached; it resets on the 1st of next month (UTC)`), or too many failed authentications from this address |
-| 503 | Server memory cap reached; try later |
+| 503 | Server memory cap reached, or planned maintenance (the body has `maintenance: { from, until }` in milliseconds since 1970-01-01 UTC, and `Retry-After` gives the seconds until the expected end) |
 
 ### `GET /api/v1/limits`
 
 Returns what this server allows, so clients can validate before sending.
 
 ```json
-{ "ttls": [300, 1800, 3600, 14400, 43200, 86400], "defaultTtl": 86400, "maxCiphertextChars": 262144, "maxPlaintextBytes": 196580 }
+{ "ttls": [300, 1800, 3600, 14400, 43200, 86400], "defaultTtl": 86400, "maxCiphertextChars": 262144, "maxPlaintextBytes": 196580, "maintenance": null }
 ```
+
+When maintenance is planned, `maintenance` is `{ "from": <ms>, "until": <ms> }` and `ttls` lists only lifetimes that end before it starts (empty, with `defaultTtl` `null`, once new links are paused).
 
 ### `GET /api/v1/usage`
 
@@ -108,6 +122,6 @@ node admin/flicker-keys.js create --label "Acme Pty Ltd" --ref INV-1001 --plan s
 node admin/flicker-keys.js revoke <id>
 ```
 
-Each change prints a new `API_KEYS` value: paste it into the server's settings, replacing the old value. Entries look like `id:fingerprint:expiry` or, for keys on a plan, `id:fingerprint:expiry:ratePerMinute:monthlyQuota`. They cannot be used to call the API.
+Apply each change with `export --file` and upload the keys file the server reads (`KEYS_FILE`; no restart), or paste the printed `API_KEYS` value into the server's settings (which restarts App Service). Entries look like `id:fingerprint:expiry` or, for keys on a plan, `id:fingerprint:expiry:ratePerMinute:monthlyQuota`. They cannot be used to call the API.
 
 Plans, renewals, monthly usage reports, backups, moving the vault to another computer and recovery are covered in the administrator guide: [key-management.md](key-management.md).

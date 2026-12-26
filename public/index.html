@@ -25,6 +25,7 @@
     <p class="hero-title">Share a secret <span class="accent">once</span>, then it&rsquo;s gone.</p>
     <p class="hero-sub">Encrypted in your browser. The link works one time and self-destructs.</p>
   </div>
+  {{NOTICE}}
   <main class="layout">
     <div class="primary">
       <!-- Create -->
@@ -134,6 +135,7 @@
         <a href="/data-collection" target="_blank" rel="noopener noreferrer">Data Collection Policy</a>
         <span aria-hidden="true">·</span>
         <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a>
+        {{API_ACCESS_LINK}}
         {{SUPPORT_LINK}}
         <span class="sr-only">(each opens in a new window)</span>
       </nav>
@@ -141,5 +143,6 @@
   </footer>
   <script type="module" src="/vendor/altcha.js"></script>
   <script type="module" src="/app.js"></script>
+  <script src="/local-time.js" defer></script>
 </body>
 </html>

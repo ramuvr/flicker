@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>API access - Flicker</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="/" aria-label="Flicker home">
+        <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="1.5" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+        <span>Flicker</span>
+      </a>
+    </div>
+  </header>
+  <div class="stage">
+  <div class="hero">
+    <p class="hero-title">Create one-time links <span class="accent">from your own tools</span>.</p>
+    <p class="hero-sub">Scripts, CI pipelines, the command line or an AI assistant. Request a key below.</p>
+  </div>
+  <main class="layout" id="access" data-contact="{{CONTACT_EMAIL}}">
+    <div class="primary">
+      <section class="panel">
+        <h1 class="panel-title">Request an API key</h1>
+        <form id="request" class="panel-body" novalidate>
+          <p class="intro">Fill this in and your email app opens with the request addressed to us. Nothing is sent or stored by this page. Do not include passwords, secrets or payment details; we reply by email with the price and how to pay.</p>
+          <label for="name">Your name</label>
+          <input id="name" type="text" maxlength="100" required autocomplete="name">
+          <label for="email">Email address</label>
+          <input id="email" type="email" maxlength="254" required autocomplete="email">
+          <label for="org">Organisation (optional)</label>
+          <input id="org" type="text" maxlength="100" autocomplete="organization">
+          <label for="plan">Plan</label>
+          <select id="plan">
+            {{PLAN_OPTIONS}}
+          </select>
+          <label for="term">How long do you need the key?</label>
+          <select id="term">
+            <option value="1 month">1 month</option>
+            <option value="3 months">3 months</option>
+            <option value="6 months">6 months</option>
+            <option value="12 months" selected>12 months</option>
+          </select>
+          <label for="volume">Expected links per month (optional)</label>
+          <input id="volume" type="number" min="1" max="10000000" step="1" inputmode="numeric">
+          <fieldset class="checks">
+            <legend>How will you use it?</legend>
+            <label><input type="checkbox" name="use" value="Command-line tool"> Command-line tool</label>
+            <label><input type="checkbox" name="use" value="AI assistant (MCP server)"> AI assistant (MCP server)</label>
+            <label><input type="checkbox" name="use" value="Own code calling the API"> Own code calling the API</label>
+          </fieldset>
+          <label for="purpose">What will you use it for?</label>
+          <textarea id="purpose" rows="4" maxlength="500" required placeholder="For example: sending new staff their first password from our onboarding script."></textarea>
+          <label class="check"><input id="terms" type="checkbox" required> I have read the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a></label>
+          <p id="form-error" class="error" role="alert" hidden></p>
+        </form>
+        <div class="panel-actions">
+          <button id="prepare" type="button">Prepare email</button>
+        </div>
+      </section>
+      <section id="ready" class="panel" hidden>
+        <h2 class="panel-title">Your request is ready</h2>
+        <div class="panel-body">
+          <p>Send it to <strong id="to"></strong>. If your email app did not open, copy the text below into a new email.</p>
+          <label for="mail-text">Email text</label>
+          <textarea id="mail-text" rows="12" readonly></textarea>
+        </div>
+        <div class="panel-actions">
+          <a id="mailto" class="button" href="#">Open in email app</a>
+          <button id="copy-mail" type="button" class="secondary">Copy text</button>
+        </div>
+      </section>
+    </div>
+    <aside class="side" aria-label="What the API offers">
+      <section class="panel">
+        <h2 class="panel-title">Plans</h2>
+        <div class="panel-body">
+          {{PLANS_TABLE}}
+        </div>
+      </section>
+      <section class="panel">
+        <h2 class="panel-title">What you can do</h2>
+        <ul class="facts panel-body">
+          <li>Create one-time links; the API can never read, list or delete secrets.</li>
+          <li>Secrets are encrypted on your own computer; we receive only ciphertext.</li>
+          <li>Each secret up to about 192 KB; links last {{TTL_RANGE}}.</li>
+          <li>Ready-made command-line tool and MCP server for AI assistants, or call the API from your own code.</li>
+          <li>Check your use at any time; limits reset on the 1st of each month (UTC).</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+  </div>
+  <footer class="statusbar">
+    <div class="statusbar-inner">
+      <span>End-to-end encrypted in your browser. No accounts, no cookies, no logs.</span>
+      <nav aria-label="Legal">
+        <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+        <span aria-hidden="true">·</span>
+        <a href="/data-collection" target="_blank" rel="noopener noreferrer">Data Collection Policy</a>
+        <span aria-hidden="true">·</span>
+        <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a>
+        <span class="sr-only">(each opens in a new window)</span>
+      </nav>
+    </div>
+  </footer>
+  <script src="/api-access.js" defer></script>
+</body>
+</html>
