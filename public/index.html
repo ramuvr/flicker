@@ -10,67 +10,118 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1>One-Time Secret</h1>
-      <p class="sub">Share sensitive text through a link that works once, then self-destructs.</p>
-    </header>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="/" aria-label="One-Time Secret home">
+        <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="1.5" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+        <span>One-Time Secret</span>
+      </a>
+      <button id="theme-toggle" type="button" class="tool" aria-pressed="false" title="Switch between light and dark theme">Dark theme</button>
+    </div>
+  </header>
 
-    <!-- Create -->
-    <section id="view-create" hidden>
-      <label for="secret">Your secret</label>
-      <textarea id="secret" rows="10" placeholder="Paste a password, API key, note..." autocomplete="off" spellcheck="false"></textarea>
-      <div class="row">
-        <label for="ttl">Expires after</label>
-        <select id="ttl">
-          {{TTL_OPTIONS}}
-        </select>
-        <span id="count" class="muted">0 characters</span>
-      </div>
-      <div id="altcha-slot" class="altcha-slot"></div>
-      <button id="create" type="button">Create one-time link</button>
-      <p id="create-error" class="error" role="alert" hidden></p>
-    </section>
+  <main class="layout">
+    <div class="primary">
+      <!-- Create -->
+      <section id="view-create" class="panel" hidden>
+        <h1 class="panel-title">New secret</h1>
+        <div class="panel-body">
+          <p class="intro">Paste the text to share. It is encrypted in this browser before anything is sent.</p>
+          <label for="secret">Secret text</label>
+          <textarea id="secret" rows="10" placeholder="Password, API key, recovery code, note..." autocomplete="off" spellcheck="false"></textarea>
+          <div class="field-row">
+            <label for="ttl">Link expires after</label>
+            <select id="ttl">
+              {{TTL_OPTIONS}}
+            </select>
+            <span id="count" class="muted">0 characters</span>
+          </div>
+          <div id="altcha-slot" class="altcha-slot"></div>
+          <p id="create-error" class="error" role="alert" hidden></p>
+        </div>
+        <div class="panel-actions">
+          <button id="create" type="button">Create link</button>
+        </div>
+      </section>
 
-    <!-- Link created -->
-    <section id="view-link" hidden>
-      <h2>Your one-time link</h2>
-      <p class="muted">Anyone with this link can view the secret <strong>once</strong>. It expires <span id="expires"></span>.</p>
-      <div class="copy">
-        <input id="link" type="text" readonly aria-label="One-time link">
-        <button id="copy" type="button">Copy</button>
-      </div>
-      <button id="another" type="button" class="secondary">Create another</button>
-    </section>
+      <!-- Link created -->
+      <section id="view-link" class="panel" hidden>
+        <h1 class="panel-title">Link created</h1>
+        <div class="panel-body">
+          <p>Anyone with this link can view the secret <strong>once</strong>. It expires <span id="expires"></span>.</p>
+          <label for="link">One-time link</label>
+          <div class="copy">
+            <input id="link" type="text" readonly>
+            <button id="copy" type="button">Copy</button>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button id="another" type="button" class="secondary">Create another</button>
+        </div>
+      </section>
 
-    <!-- Reveal confirmation -->
-    <section id="view-reveal" hidden>
-      <h2>Someone shared a secret with you</h2>
-      <p>This secret can be viewed <strong>only once</strong>. After you reveal it, it is permanently deleted.</p>
-      <button id="reveal" type="button">Reveal secret</button>
-      <p id="reveal-error" class="error" role="alert" hidden></p>
-    </section>
+      <!-- Reveal confirmation -->
+      <section id="view-reveal" class="panel" hidden>
+        <h1 class="panel-title">Secret waiting</h1>
+        <div class="panel-body">
+          <p>Someone shared a secret with you. It can be viewed <strong>only once</strong>; revealing it deletes it from the server.</p>
+          <p id="reveal-error" class="error" role="alert" hidden></p>
+        </div>
+        <div class="panel-actions">
+          <button id="reveal" type="button">Reveal secret</button>
+        </div>
+      </section>
 
-    <!-- Secret shown -->
-    <section id="view-secret" hidden>
-      <h2>Secret</h2>
-      <p class="warn">This secret has been deleted from the server. Copy it now; it will not be available again.</p>
-      <textarea id="plaintext" rows="10" readonly spellcheck="false"></textarea>
-      <div class="row">
-        <button id="copy-secret" type="button">Copy secret</button>
-        <a href="/" class="button secondary">Create your own</a>
-      </div>
-    </section>
+      <!-- Secret shown -->
+      <section id="view-secret" class="panel" hidden>
+        <h1 class="panel-title">Secret</h1>
+        <div class="panel-body">
+          <p class="notice">This secret has been deleted from the server. Copy it now; it will not be available again.</p>
+          <label for="plaintext">Secret text</label>
+          <textarea id="plaintext" rows="10" readonly spellcheck="false"></textarea>
+        </div>
+        <div class="panel-actions">
+          <button id="copy-secret" type="button">Copy secret</button>
+          <a href="/" class="button secondary">Create your own</a>
+        </div>
+      </section>
 
-    <!-- Gone -->
-    <section id="view-gone" hidden>
-      <h2>Secret unavailable</h2>
-      <p id="gone-msg">This secret does not exist, has expired, or was already viewed.</p>
-      <a href="/" class="button secondary">Create a new secret</a>
-    </section>
+      <!-- Gone -->
+      <section id="view-gone" class="panel" hidden>
+        <h1 class="panel-title">Secret unavailable</h1>
+        <div class="panel-body">
+          <p id="gone-msg">This secret does not exist, has expired, or was already viewed.</p>
+        </div>
+        <div class="panel-actions">
+          <a href="/" class="button secondary">Create a new secret</a>
+        </div>
+      </section>
+    </div>
 
-    <footer class="muted small">
-      <p>End-to-end encrypted in your browser (AES-256-GCM). No accounts, no cookies, no logs.</p>
+    <aside class="side" aria-label="How it works">
+      <section class="panel">
+        <h2 class="panel-title">How it works</h2>
+        <ol class="steps panel-body">
+          <li>Your browser encrypts the text with a random key (AES-256-GCM).</li>
+          <li>Only the encrypted text is stored, in memory, never on disk.</li>
+          <li>The key stays in the link, after <code>#</code>, and never reaches the server.</li>
+          <li>The first person to open the link and click <em>Reveal</em> sees it; then it is deleted.</li>
+        </ol>
+      </section>
+      <section class="panel">
+        <h2 class="panel-title">Good to know</h2>
+        <ul class="facts panel-body">
+          <li>No accounts, cookies or tracking.</li>
+          <li>Unopened links expire automatically.</li>
+          <li>Send the link and related details, such as the username, through different channels.</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <div class="statusbar-inner">
+      <span>End-to-end encrypted in your browser. No accounts, no cookies, no logs.</span>
       <nav aria-label="Legal">
         <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
         <span aria-hidden="true">·</span>
@@ -80,8 +131,8 @@
         {{SUPPORT_LINK}}
         <span class="sr-only">(each opens in a new window)</span>
       </nav>
-    </footer>
-  </main>
+    </div>
+  </footer>
   <script type="module" src="/vendor/altcha.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
