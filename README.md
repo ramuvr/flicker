@@ -2,6 +2,12 @@
 
 Share sensitive text through a link that can be opened **once**, then self-destructs. No logins, no database. One runtime dependency family (ALTCHA, MIT licence) for bot protection.
 
+## Architecture
+
+![flicker system overview: people's devices send only ciphertext over HTTPS to one Azure App Service instance (front end, server.js, in-memory maps); GitHub Actions deploys main with OpenID Connect; API keys are made offline and only their fingerprints reach the server](docs/images/architecture-overview.png)
+
+Browsers and the CLI/MCP clients encrypt on the user's device; the server holds only ciphertext, in memory. The link carrying the key travels from sender to recipient outside the system. API keys are created on the administrator's own computer, and the server receives only their fingerprints.
+
 ## How it works
 
 1. You type text in the browser. The browser encrypts it with a random AES-256-GCM key (Web Crypto API).
@@ -40,7 +46,7 @@ Other protections:
 | Path | What it is | Deployed? |
 | --- | --- | --- |
 | `server.js`, `public/` | The web app: server, page, styles, policy pages | Yes |
-| `docs/` | API reference (`api.md`) and OpenAPI specification | No |
+| `docs/` | API reference (`api.md`), OpenAPI specification, README images (`images/`) | No |
 | `admin/` | Offline API key tool, run on the administrator's computer | No |
 | `clients/` | Command-line tool and MCP server, run on users' computers | No |
 | `scripts/loadtest.js` | Load and memory test | No |
