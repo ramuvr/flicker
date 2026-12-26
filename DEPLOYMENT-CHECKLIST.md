@@ -16,6 +16,7 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 - [ ] `OPERATOR_NAME`, `CONTACT_EMAIL`, `JURISDICTION`, `POLICY_EFFECTIVE_DATE`: your details for the policy pages.
 - [ ] `ALTCHA_HMAC_SECRET`: a long random value, e.g. the output of `openssl rand -hex 32`. Optional on one instance; keeps bot checks valid across restarts. Never commit it.
 - [ ] `PUBLIC_HOSTNAME`: your public address, e.g. `secrets.example.com` (once the custom domain is set up). Pins where HTTP is redirected.
+- [ ] `SUPPORT_URL`: your "Buy me a coffee" page (default `https://buymeacoffee.com/ramuv`), or `none` to hide the footer link.
 - [ ] `MAX_SECRET_TTL_HOURS`: longest link lifetime senders can pick (default 24 hours; up to 168 = 7 days).
 - [ ] Leave the other settings at their defaults unless you have a reason (see the README configuration table).
 

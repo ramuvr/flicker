@@ -20,4 +20,5 @@ Out of scope: denial of service by volume, findings that need a compromised devi
 - The server keeps ciphertext in memory only and deletes it on first read or expiry.
 - The optional API (`/api/v1`) is create-only and accepts only client-side ciphertext. API keys are issued offline (`admin/flicker-keys.js`); the server holds only SHA-256 fingerprints. Reference: docs/api.md.
 - The MCP server and command-line tool run on the user's machine, encrypt locally, require HTTPS and never follow redirects. The MCP server has no tool that reveals secrets, and text from the site is reduced to one short plain line before it reaches the AI model.
+- The footer's support link (`SUPPORT_URL`, https only, validated at startup and HTML-escaped) is a plain `target="_blank" rel="noopener noreferrer"` link; the page loads nothing from that site and the CSP has no exception for it.
 - See README.md for the full list of controls and the test suite that covers them.

@@ -66,6 +66,22 @@ const PUBLIC_HOSTNAME = String(process.env.PUBLIC_HOSTNAME || '').trim().toLower
 if (PUBLIC_HOSTNAME && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/.test(PUBLIC_HOSTNAME)) {
   configErrors.push('PUBLIC_HOSTNAME must be a host name such as secrets.example.com (no scheme or path)');
 }
+// Optional "Buy me a coffee" link in the page footer: an https URL, or "none" to hide it.
+const SUPPORT_URL_RAW = String(process.env.SUPPORT_URL ?? 'https://buymeacoffee.com/ramuv').trim();
+let SUPPORT_URL = '';
+if (SUPPORT_URL_RAW && SUPPORT_URL_RAW.toLowerCase() !== 'none') {
+  let u = null;
+  try {
+    u = new URL(SUPPORT_URL_RAW);
+  } catch {
+    /* reported below */
+  }
+  if (!u || u.protocol !== 'https:' || u.username || u.password || SUPPORT_URL_RAW.length > 300) {
+    configErrors.push('SUPPORT_URL must be an https:// address (at most 300 characters), or "none" to hide the link');
+  } else {
+    SUPPORT_URL = u.href;
+  }
+}
 
 // ALTCHA proof-of-work bot check on secret creation. The browser must spend
 // CPU time solving a signed challenge, which makes bulk creation by bots slow and costly.
@@ -276,7 +292,13 @@ const LEGAL_TOKENS = {
 const TTL_OPTIONS = ALLOWED_TTLS.map(
   (t) => `<option value="${t}"${t === DEFAULT_TTL ? ' selected' : ''}>${escapeHtml(humanDuration(t))}</option>`,
 ).join('\n          ');
-staticCache['/'] = Buffer.from(staticCache['/'].toString('utf8').replace('{{TTL_OPTIONS}}', TTL_OPTIONS));
+// Ordinary link: nothing loads from the other site unless the visitor clicks it.
+const SUPPORT_LINK = SUPPORT_URL
+  ? `<span aria-hidden="true">·</span>\n        <a href="${escapeHtml(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>`
+  : '';
+staticCache['/'] = Buffer.from(
+  staticCache['/'].toString('utf8').replace('{{TTL_OPTIONS}}', TTL_OPTIONS).replace('{{SUPPORT_LINK}}', SUPPORT_LINK),
+);
 
 const LEGAL = { '/privacy': 'privacy.html', '/data-collection': 'data-collection.html', '/terms': 'terms.html' };
 for (const [route, file] of Object.entries(LEGAL)) {
