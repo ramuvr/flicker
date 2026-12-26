@@ -38,13 +38,78 @@ Plaintext limit: 196,580 bytes (so `data` is at most 262,144 characters).
 
 ### Trying the API in Postman (or any HTTP tool)
 
-Postman cannot encrypt, so produce `data` and the key on your own computer first, for example:
+Postman cannot encrypt, so make the encrypted `data` and its key on your own computer first. Only `data` goes in the request body; the key goes in the link, after `#`, and is never sent to the server.
 
-```bash
-node -e "const c=require('crypto');const k=c.randomBytes(32),iv=c.randomBytes(12);const x=c.createCipheriv('aes-256-gcm',k,iv);const ct=Buffer.concat([iv,x.update(process.argv[1],'utf8'),x.final(),x.getAuthTag()]);console.log('data:',ct.toString('base64url'));console.log('key: ',k.toString('base64url'))" "hello from Postman"
+**Step 1: create a small script (once)**
+
+Save this as `make-secret.js` in any folder (outside the repository is fine):
+
+```js
+const crypto = require('crypto');
+const text = process.argv[2];
+const key = crypto.randomBytes(32);
+const iv = crypto.randomBytes(12);
+const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+const data = Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]);
+console.log('data: ' + data.toString('base64url'));
+console.log('key:  ' + key.toString('base64url'));
 ```
 
-Send `data` in the request body, then open `<site>` + `path` + `#` + the printed key. A request whose `data` you typed by hand will be accepted if it is well-formed, but the link will show an error when opened, because it does not decrypt.
+**Step 2: encrypt your text**
+
+From that folder, in PowerShell or a terminal (Node.js 22 or later):
+
+```
+node make-secret.js "my test secret"
+```
+
+It prints a matching pair, new every time:
+
+```
+data: bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K
+key:  ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo
+```
+
+**Step 3: send `data` in the raw body**
+
+`POST {{FLICKER_URL}}/api/v1/secrets`, header `Authorization: Bearer {{FLICKER_API_KEY}}`, Body > raw > JSON:
+
+```json
+{ "data": "bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K", "ttl": 3600 }
+```
+
+The response gives the `path`:
+
+```json
+{ "id": "AbC123...", "path": "/s/AbC123...", "expiresAt": 1798301490935 }
+```
+
+**Step 4: build the link**
+
+| Part | Example |
+| --- | --- |
+| Site | `http://localhost:8080` |
+| `path` from the response | `/s/AbC123...` |
+| `#` | `#` |
+| `key` from step 2 | `ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo` |
+
+Result: `http://localhost:8080/s/AbC123...#ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo`
+
+**Step 5: open it**
+
+Open the link in a browser and select **Reveal secret**: it shows `my test secret`. Opening it again says the secret is unavailable.
+
+**Common mistakes**
+
+| Mistake | Result |
+| --- | --- |
+| Putting the key in the request body | Never do this: the key must not reach the server |
+| Using a key with `data` from a different run | The link opens but cannot decrypt |
+| Typing your own `data` | Accepted if well-formed, but the link cannot decrypt (no key matches it) |
+| Plain text, spaces, `+`, `/` or `=` in `data` | `400`: `data` must be base64url ciphertext |
+| Missing `#`, or parts in the wrong order | The secret cannot be decrypted; the order is site, path, `#`, key, with no spaces |
+
+For real use, the command-line tool, MCP server and client library do all of this for you, with a new random key for each secret.
 
 ## Endpoints
 

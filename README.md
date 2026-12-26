@@ -70,7 +70,38 @@ The page is served by the app itself, so it shows only while the app is running:
 
 ## Security testing
 
-`npm test` runs 94 tests (in CI on Linux and on Windows) covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the app name and policy pages (Flicker on every page; API usage counts, offline customer records, paid plans, emailed API key requests and planned maintenance described; security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), the footer support link (plain new-tab link, changeable or hidden with `SUPPORT_URL`, invalid values refused, strict CSP unchanged), the page layout and theme switch (every element the script uses is present, no inline scripts, theme choice never stored), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, redirect target pinned by `PUBLIC_HOSTNAME`, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the keys file (keys added, revoked and replaced without a restart, unread secrets kept, invalid files and raw keys ignored with the last good keys kept), planned maintenance (banner and shorter lifetimes before the window, maintenance page and 503 with `Retry-After` during it, existing links still open, health check up, ends on time or when ended), the optional API access page (off by default, public plans only and HTML-escaped, form builds an email and sends nothing to the server, strict CSP), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), plans and usage (plan rate limits replace the default, monthly quota refuses the next link, refused requests not counted, usage endpoint, invalid plan limits and `USAGE_FILE` refused, counts and quotas survive a restart, usage file holds only ids and counts and is owner-only), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused, hidden passphrase input that echoes nothing on backspace, folder as vault path, plans and plan changes exported to `API_KEYS` and to the keys file (active keys and public plans only, no customer details), maintenance commands (expected end required, end after start), plan in use cannot be removed, key updates, spreadsheet-safe CSV, usage import and report, checked backups, verify, passphrase change), and the clients (server error text reduced to short plain text before it can reach an AI model, local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, CLI usage command, MCP offers only the create tool).
+`npm test` runs **94 automated tests**. They run in CI on Linux and on Windows, and `main` only accepts pull requests that pass them.
+
+**Run them yourself**
+
+```bash
+npm ci
+npm test
+```
+
+**What the tests cover**
+
+| Area | What is checked |
+| --- | --- |
+| One-time delivery | Each secret can be read only once, even with 20 simultaneous reads; expiry; guessed and malformed link IDs |
+| Input and injection | Input validation; reflected XSS; prototype pollution |
+| Web security | CSRF; path traversal; unsupported HTTP methods; security headers on every response |
+| HTTPS | Redirects to HTTPS; redirect target pinned by `PUBLIC_HOSTNAME`; plain-HTTP writes refused; forged scheme; malformed Host |
+| Abuse limits | Oversized bodies; rate limiting and spoofed client addresses; IPv6 address rotation; memory caps |
+| Size limit | The largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused |
+| Bot check | Missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions refused; challenge endpoint rate limited |
+| Settings and health | Every setting validated at startup (errors never echo the `API_KEYS` value); health check |
+| Link lifetimes | Offered presets; accepted values; operator maximum |
+| Page and policy pages | "Flicker" on every page; policy pages describe API usage counts, offline customer records, paid plans, emailed API key requests and planned maintenance; no scripts or third-party content on policy pages; operator settings HTML-escaped; safe new-window links |
+| Page layout and theme | Every element the script uses is present; no inline scripts; theme choice never stored |
+| Footer support link | Plain new-tab link; changed or hidden with `SUPPORT_URL`; invalid values refused; strict CSP unchanged |
+| API | Valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys |
+| Plans and usage | Plan rate limits replace the default; monthly quota refuses the next link; refused requests not counted; usage endpoint; invalid plan limits and `USAGE_FILE` refused; counts and quotas survive a restart; usage file holds only ids and counts and is owner-only |
+| Keys file | Keys added, revoked and replaced without a restart; unread secrets kept; invalid files and raw keys ignored, last good keys kept |
+| Planned maintenance | Banner and shorter lifetimes before the window; maintenance page and 503 with `Retry-After` during it; existing links still open; health check stays up; ends on time or when ended |
+| API access page | Off by default; only public plans, HTML-escaped; the form builds an email and sends nothing to the server; strict CSP |
+| Offline key tool | Owner-only encrypted vault; key shown once; fingerprints only; expiry and revocation; wrong passphrase and tampering refused; hidden passphrase input (nothing echoed, even on backspace); folder as vault path; plans and plan changes exported to `API_KEYS` and to the keys file (active keys and public plans only, no customer details); plan in use cannot be removed; key updates; spreadsheet-safe CSV; usage import and report; checked backups; verify; passphrase change; maintenance commands (expected end required, end after start) |
+| Command-line tool and MCP server | Local encryption; link decrypts once; HTTPS required; no redirects followed; server error text reduced to short plain text before it can reach an AI model; CLI reads the secret from stdin only; CLI usage command; MCP offers only the create tool |
 
 ## Run locally
 
