@@ -82,6 +82,18 @@ async function newSecret(data = CT) {
   return (await res.json()).id;
 }
 
+test('the app is named Flicker on the page and the policy pages', async () => {
+  const page = await (await fetch(base + '/')).text();
+  assert.match(page, /<title>Flicker<\/title>/);
+  assert.match(page, /<span>Flicker<\/span>/);
+  for (const p of ['/privacy', '/data-collection', '/terms']) {
+    const html = await (await fetch(base + p)).text();
+    assert.match(html, /<title>[^<]+ - Flicker<\/title>/, p);
+    assert.doesNotMatch(html, /One-Time Secret/, p);
+  }
+  assert.doesNotMatch(page, /One-Time Secret/);
+});
+
 // ---------- Core one-time behaviour ----------
 
 test('secret can be read exactly once', async () => {
