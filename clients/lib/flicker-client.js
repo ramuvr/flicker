@@ -76,4 +76,32 @@ async function createSecretLink(text, expiresIn, { baseUrl, apiKey }, { timeoutM
   return { link: `${baseUrl}/s/${body.id}#${key}`, expiresAt: new Date(body.expiresAt).toISOString() };
 }
 
-module.exports = { loadConfig, createSecretLink, encrypt, EXPIRY_PRESETS, MAX_PLAINTEXT_BYTES };
+// Returns this key's usage for the current month: { month, linksCreated, monthlyQuota,
+// remaining, ratePerMinute, keyExpiresAt } (quota fields are null when there is no quota).
+async function getUsage({ baseUrl, apiKey }, { timeoutMs = 30000 } = {}) {
+  let res;
+  try {
+    res = await fetch(`${baseUrl}/api/v1/usage`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    throw new Error(`Could not reach ${baseUrl} (${e.cause?.code || e.name})`);
+  }
+  const body = await res.json().catch(() => ({}));
+  const reason = typeof body.error === 'string' ? body.error.replace(/[^\x20-\x7E]/g, '').slice(0, 160) : '';
+  if (!res.ok) throw new Error(`The server refused the request (${res.status}): ${reason || 'no details'}`);
+  const num = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+  if (!/^\d{4}-\d{2}$/.test(body.month || '') || num(body.linksCreated) === null) throw new Error('Unexpected response from the server');
+  return {
+    month: body.month,
+    linksCreated: body.linksCreated,
+    monthlyQuota: num(body.monthlyQuota),
+    remaining: num(body.remaining),
+    ratePerMinute: num(body.ratePerMinute),
+    keyExpiresAt: num(body.keyExpiresAt) ? new Date(body.keyExpiresAt).toISOString() : null,
+  };
+}
+
+module.exports = { loadConfig, createSecretLink, getUsage, encrypt, EXPIRY_PRESETS, MAX_PLAINTEXT_BYTES };

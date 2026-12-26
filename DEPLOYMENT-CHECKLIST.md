@@ -22,12 +22,15 @@ Invalid values now stop the app at startup with a message in the log stream, so 
 
 ## 2a. API keys (optional; skip to leave the API off)
 
-On **your own computer**, from the repository folder (see [docs/api.md](docs/api.md#issuing-and-revoking-keys)):
+On **your own computer**, from the repository folder. Full guide: [docs/key-management.md](docs/key-management.md).
 
-- [ ] `node admin/flicker-keys.js init` once. Choose a strong passphrase and store it in your password manager. The vault is created at `~/.flicker/keys.vault`; keep an offline backup, never inside a repository.
-- [ ] `node admin/flicker-keys.js create --label "<who it is for>" [--expires YYYY-MM-DD]` for each user. Hand the printed `fk_...` key over through a secure channel (it is shown only once).
-- [ ] Paste the printed `API_KEYS` value into the app settings. To revoke: `revoke <id>`, then paste the new value.
+- [ ] `node admin/flicker-keys.js init` once. Choose a strong passphrase and store it in your password manager. The vault is created at `~/.flicker/keys.vault` (or set `FLICKER_VAULT` to a file or folder); never inside a repository.
+- [ ] Make the first backup to a separate drive: `node admin/flicker-keys.js backup --to <folder>`, and plan an offsite copy.
+- [ ] If you sell access: define plans (`plan set NAME --rate N --quota N`) and set `USAGE_FILE=/home/data/flicker-usage.json` in the app settings, so monthly counts and quotas survive restarts. Update the Terms of Use with your prices, plan terms and refund policy (operator text; get it reviewed).
+- [ ] `node admin/flicker-keys.js create --label "<customer>" [--ref <order>] [--plan NAME] [--expires YYYY-MM-DD]` for each customer. Hand the printed `fk_...` key over through a secure channel (it is shown only once).
+- [ ] Paste the printed `API_KEYS` value into the app settings. To change or revoke: `update <id> ...` or `revoke <id>`, then paste the new value.
 - [ ] Check: `printf test | FLICKER_URL=https://<your-domain> FLICKER_API_KEY=fk_... node clients/cli/flicker.js create --expires 5m` prints a link that opens once in a browser.
+- [ ] Check: `node clients/cli/flicker.js usage` with the same settings shows the key's plan limits; after a few minutes `https://<app>.scm.azurewebsites.net/api/vfs/data/flicker-usage.json` downloads a file with that key id and its count.
 
 ## 3. Connect GitHub to Azure
 

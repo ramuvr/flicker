@@ -104,24 +104,70 @@ const ALTCHA_TTL_SECONDS = intSetting('ALTCHA_TTL_SECONDS', 600, 30, 3600);
 
 // API keys for the create-only API (/api/v1). Generated offline with admin/flicker-keys.js;
 // the server receives only "id:sha256(secret):expiresUnix" entries (0 = no expiry), never a
-// usable key. Empty or unset = the API is switched off and /api/v1/* answers 404.
-const API_KEY_MAP = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0 }
+// usable key, optionally followed by ":ratePerMinute:monthlyQuota" from the key's plan
+// (monthlyQuota 0 = unlimited). Empty or unset = the API is switched off and /api/v1/*
+// answers 404.
+const API_KEY_MAP = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0, rate: 0 = default, quota: 0 = none }
 // Errors name entries by position only: the setting's content is never echoed into logs,
 // in case a real key was pasted into it by mistake.
 String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean).forEach((entry, i) => {
-  const m = entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})$/);
+  const m = entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})(?::(\d{1,6}):(\d{1,10}))?$/);
   if (!m && entry.startsWith('fk_')) {
     configErrors.push(`API_KEYS entry ${i + 1} looks like an API key itself. Never put keys here: revoke that key, and paste only the value printed by admin/flicker-keys.js export`);
   } else if (!m) {
-    configErrors.push(`API_KEYS entry ${i + 1} is not in the "id:fingerprint:expiry" form produced by admin/flicker-keys.js`);
+    configErrors.push(`API_KEYS entry ${i + 1} is not in the "id:fingerprint:expiry[:rate:quota]" form produced by admin/flicker-keys.js`);
   } else if (API_KEY_MAP.has(m[1])) {
     configErrors.push(`API_KEYS entry ${i + 1} repeats an earlier key id`);
+  } else if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 100000)) {
+    configErrors.push(`API_KEYS entry ${i + 1} has a rate limit outside 1 to 100000 per minute`);
   } else {
-    API_KEY_MAP.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000 });
+    API_KEY_MAP.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000, rate: Number(m[4] || 0), quota: Number(m[5] || 0) });
   }
 });
 const API_RATE_LIMIT_PER_MIN = intSetting('API_RATE_LIMIT_PER_MIN', 60, 1, 100000);
 const API_AUTH_FAILURES_PER_MIN = 10; // per client address, then 429 until the minute is up
+
+// Monthly API usage: links created per key id per calendar month (UTC). Kept in memory and,
+// when USAGE_FILE is set, saved to that file so counts and quotas survive restarts. The file
+// holds only key ids and counts (no keys, addresses, times or content); the administrator
+// downloads it to import into the offline vault for billing. On Azure App Service use a path
+// under /home, which persists across restarts.
+const USAGE_FILE = String(process.env.USAGE_FILE || '').trim();
+const USAGE_MONTHS_KEPT = 13; // this month and the 12 before it
+const usage = new Map(); // 'YYYY-MM' -> Map(id -> count)
+if (USAGE_FILE) {
+  if (!path.isAbsolute(USAGE_FILE)) {
+    configErrors.push('USAGE_FILE must be an absolute path, e.g. /home/data/flicker-usage.json');
+  } else {
+    try {
+      fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true, mode: 0o700 });
+      if (fs.existsSync(USAGE_FILE)) {
+        const saved = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8'));
+        if (saved.format !== 'flicker-usage' || saved.version !== 1) throw new SyntaxError('not a usage file');
+        for (const [month, counts] of Object.entries(saved.months || {})) {
+          if (!/^\d{4}-\d{2}$/.test(month)) continue;
+          const m = new Map();
+          for (const [id, n] of Object.entries(counts)) if (/^[0-9a-f]{16}$/.test(id) && Number.isSafeInteger(n) && n >= 0) m.set(id, n);
+          usage.set(month, m);
+        }
+      }
+      fs.accessSync(path.dirname(USAGE_FILE), fs.constants.W_OK);
+    } catch (e) {
+      if (e instanceof SyntaxError) {
+        // Keep the unreadable file for inspection and start counting afresh.
+        const aside = `${USAGE_FILE}.unreadable-${Date.now()}`;
+        try {
+          fs.renameSync(USAGE_FILE, aside);
+        } catch {
+          /* reported below */
+        }
+        console.error(`USAGE_FILE could not be read; moved it to ${aside} and started new counts`);
+      } else {
+        configErrors.push(`USAGE_FILE: cannot use ${USAGE_FILE} (${e.code || 'error'}); check the folder exists and is writable`);
+      }
+    }
+  }
+}
 
 if (configErrors.length) {
   const message = `Invalid configuration:\n  - ${configErrors.join('\n  - ')}`;
@@ -481,17 +527,65 @@ function storeSecret(data, ttl) {
 }
 const atCapacity = (data) => store.size >= MAX_ITEMS || totalBytes + data.length > MAX_TOTAL_BYTES;
 
+const currentMonth = () => new Date().toISOString().slice(0, 7);
+const usedThisMonth = (keyId) => usage.get(currentMonth())?.get(keyId) || 0;
+let usageDirty = false;
+let usageTimer = null;
+
+function saveUsage() {
+  usageTimer = null;
+  if (!USAGE_FILE || !usageDirty) return;
+  usageDirty = false;
+  const months = [...usage.keys()].sort().slice(-USAGE_MONTHS_KEPT);
+  for (const m of usage.keys()) if (!months.includes(m)) usage.delete(m);
+  const body = { format: 'flicker-usage', version: 1, updatedAt: new Date().toISOString(), months: {} };
+  for (const m of months) body.months[m] = Object.fromEntries(usage.get(m));
+  const tmp = `${USAGE_FILE}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(body, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, USAGE_FILE); // atomic: a crash never leaves half a file
+  } catch (e) {
+    usageDirty = true; // try again with the next change
+    console.error(`Could not save USAGE_FILE (${e.code || 'error'})`);
+  }
+}
+
+// Counts one created link. Saved at most every 2 seconds, and on shutdown.
+function countUsage(keyId) {
+  const month = currentMonth();
+  if (!usage.has(month)) usage.set(month, new Map());
+  const m = usage.get(month);
+  m.set(keyId, (m.get(keyId) || 0) + 1);
+  usageDirty = true;
+  if (USAGE_FILE && !usageTimer) usageTimer = setTimeout(saveUsage, 2000);
+}
+
 // Create-only API for scripts, the CLI and the MCP server. Callers encrypt before sending,
 // exactly like the web page: the server receives ciphertext only and never the key.
 async function handleApi(req, res, route) {
   if (API_KEY_MAP.size === 0) return send(res, 404, { error: 'Not found' });
   const isCreate = route === '/api/v1/secrets' && req.method === 'POST';
   const isLimits = route === '/api/v1/limits' && req.method === 'GET';
-  if (!isCreate && !isLimits) return send(res, 404, { error: 'Not found' });
+  const isUsage = route === '/api/v1/usage' && req.method === 'GET';
+  if (!isCreate && !isLimits && !isUsage) return send(res, 404, { error: 'Not found' });
 
   const auth = authenticate(req);
   if (auth.error) return send(res, auth.status, { error: auth.error }, undefined, auth.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {});
-  if (rateLimited(`apikey:${auth.keyId}`, API_RATE_LIMIT_PER_MIN)) return send(res, 429, { error: 'Rate limit for this API key reached; try again in a minute' });
+  const key = API_KEY_MAP.get(auth.keyId);
+  const ratePerMinute = key.rate || API_RATE_LIMIT_PER_MIN;
+  if (rateLimited(`apikey:${auth.keyId}`, ratePerMinute)) return send(res, 429, { error: 'Rate limit for this API key reached; try again in a minute' });
+
+  if (isUsage) {
+    const used = usedThisMonth(auth.keyId);
+    return send(res, 200, {
+      month: currentMonth(),
+      linksCreated: used,
+      monthlyQuota: key.quota || null,
+      remaining: key.quota ? Math.max(0, key.quota - used) : null,
+      ratePerMinute,
+      keyExpiresAt: key.expiresAt || null,
+    });
+  }
 
   if (isLimits) {
     return send(res, 200, { ttls: ALLOWED_TTLS, defaultTtl: DEFAULT_TTL, maxCiphertextChars: MAX_CIPHERTEXT_BYTES, maxPlaintextBytes: Math.floor((MAX_CIPHERTEXT_BYTES * 3) / 4) - 28 });
@@ -501,8 +595,12 @@ async function handleApi(req, res, route) {
   const { data, ttl } = body || {};
   if (!validCiphertext(data)) return send(res, 400, { error: 'Invalid payload: data must be base64url ciphertext (IV + AES-256-GCM output)' });
   if (!ALLOWED_TTLS.includes(ttl)) return send(res, 400, { error: `Invalid ttl; allowed values (seconds): ${ALLOWED_TTLS.join(', ')}` });
+  if (key.quota && usedThisMonth(auth.keyId) >= key.quota) {
+    return send(res, 429, { error: 'Monthly quota for this API key reached; it resets on the 1st of next month (UTC)' });
+  }
   if (atCapacity(data)) return send(res, 503, { error: 'Server is at capacity, try later' });
   const { id, expiresAt } = storeSecret(data, ttl);
+  countUsage(auth.keyId);
   return send(res, 201, { id, path: `/s/${id}`, expiresAt });
 }
 
@@ -594,6 +692,13 @@ server.requestTimeout = 30_000;
 // No request logging: nothing about secrets or visitors is written to disk.
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Listening on port ${PORT}`));
+  // App Service and Docker stop the app with SIGTERM: save usage counts first.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+      saveUsage();
+      process.exit(0);
+    });
+  }
 }
 
 module.exports = { server, store, clientKey, usedChallenges };
