@@ -683,6 +683,23 @@ test('footer shows the support link as a plain new-tab link; SUPPORT_URL changes
   }
 });
 
+test('page has a light/dark theme switch that stores nothing, and keeps every element the app script uses', () => {
+  const html = homePageWith({}).html;
+  assert.match(html, /<button id="theme-toggle" type="button"[^>]*aria-pressed="false"/);
+  for (const id of ['view-create', 'view-link', 'view-reveal', 'view-secret', 'view-gone', 'secret', 'ttl', 'count', 'altcha-slot', 'create', 'create-error', 'link', 'copy', 'expires', 'another', 'reveal', 'reveal-error', 'plaintext', 'copy-secret', 'gone-msg']) {
+    assert.match(html, new RegExp('id="' + id + '"'), id);
+  }
+  assert.doesNotMatch(html, /<script(?![^>]*src=)/i, 'no inline scripts');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.match(app, /theme-toggle/);
+  assert.match(app, /prefers-color-scheme: dark/);
+  // The policies promise no cookies or browser storage: the theme choice is not saved.
+  assert.doesNotMatch(app, /localStorage|sessionStorage|document\.cookie|indexedDB/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.match(css, /\[data-theme="dark"\]/);
+  assert.match(css, /:not\(\[data-theme="light"\]\)/);
+});
+
 test('policy pages explain links to other websites', async () => {
   for (const route of ['/privacy', '/data-collection', '/terms']) {
     assert.match(await (await fetch(base + route)).text(), /Buy me a coffee/, route);

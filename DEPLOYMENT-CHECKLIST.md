@@ -59,6 +59,7 @@ On **your own computer**, from the repository folder (see [docs/api.md](docs/api
 | Create a secret, open the link in another browser, Reveal | Text shown; reopening the link says unavailable |
 | Paste the link into Teams/Slack/Outlook, then open it | Still works once (previews do not burn it) |
 | Visit `http://<your-domain>/` | Redirected to `https://` |
+| Theme button in the top bar | Switches between light and dark; after a reload the page follows the device setting again |
 | Footer links | Each policy opens in a new tab with your details, no "not configured" placeholders |
 | `curl -sI https://<your-domain>/` | `content-security-policy`, `strict-transport-security`, `x-frame-options: DENY`, no `set-cookie` |
 | Wait 10+ minutes on the create page, then create | Works without a "bot check failed" error |

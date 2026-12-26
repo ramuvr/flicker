@@ -9,6 +9,25 @@
     for (const v of views) $('view-' + v).hidden = v !== name;
   }
 
+  // Light/dark switch. Starts from the system setting and is not saved
+  // (the policy pages promise no cookies or browser storage).
+  const themeBtn = $('theme-toggle');
+  if (themeBtn) {
+    const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+    const current = () => document.documentElement.dataset.theme || (systemDark.matches ? 'dark' : 'light');
+    const label = () => {
+      const dark = current() === 'dark';
+      themeBtn.textContent = dark ? 'Light theme' : 'Dark theme';
+      themeBtn.setAttribute('aria-pressed', String(dark));
+    };
+    themeBtn.addEventListener('click', () => {
+      document.documentElement.dataset.theme = current() === 'dark' ? 'light' : 'dark';
+      label();
+    });
+    systemDark.addEventListener('change', label);
+    label();
+  }
+
   // base64url helpers
   function toB64u(bytes) {
     let s = '';
