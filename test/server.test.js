@@ -786,7 +786,7 @@ test('API: input is validated (ciphertext shape, allowed lifetimes, JSON content
 test('API: /api/v1/limits tells clients the allowed lifetimes and size cap', async () => {
   const res = await fetch(base + '/api/v1/limits', { headers: { Authorization: bearer(API), 'X-Forwarded-For': newIp() } });
   assert.strictEqual(res.status, 200);
-  assert.deepStrictEqual(await res.json(), { ttls: [300, 1800, 3600, 14400, 43200, 86400], defaultTtl: 86400, maxCiphertextChars: 262144, maxPlaintextBytes: 196580 });
+  assert.deepStrictEqual(await res.json(), { ttls: [300, 1800, 3600, 14400, 43200, 86400], defaultTtl: 86400, maxCiphertextChars: 262144, maxPlaintextBytes: 196580, maintenance: null });
   assert.strictEqual((await fetch(base + '/api/v1/limits')).status, 401);
 });
 

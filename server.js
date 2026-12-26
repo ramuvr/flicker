@@ -106,24 +106,147 @@ const ALTCHA_TTL_SECONDS = intSetting('ALTCHA_TTL_SECONDS', 600, 30, 3600);
 // the server receives only "id:sha256(secret):expiresUnix" entries (0 = no expiry), never a
 // usable key, optionally followed by ":ratePerMinute:monthlyQuota" from the key's plan
 // (monthlyQuota 0 = unlimited). Empty or unset = the API is switched off and /api/v1/*
-// answers 404.
-const API_KEY_MAP = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0, rate: 0 = default, quota: 0 = none }
-// Errors name entries by position only: the setting's content is never echoed into logs,
-// in case a real key was pasted into it by mistake.
-String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean).forEach((entry, i) => {
-  const m = entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})(?::(\d{1,6}):(\d{1,10}))?$/);
-  if (!m && entry.startsWith('fk_')) {
-    configErrors.push(`API_KEYS entry ${i + 1} looks like an API key itself. Never put keys here: revoke that key, and paste only the value printed by admin/flicker-keys.js export`);
-  } else if (!m) {
-    configErrors.push(`API_KEYS entry ${i + 1} is not in the "id:fingerprint:expiry[:rate:quota]" form produced by admin/flicker-keys.js`);
-  } else if (API_KEY_MAP.has(m[1])) {
-    configErrors.push(`API_KEYS entry ${i + 1} repeats an earlier key id`);
-  } else if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 100000)) {
-    configErrors.push(`API_KEYS entry ${i + 1} has a rate limit outside 1 to 100000 per minute`);
-  } else {
-    API_KEY_MAP.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000, rate: Number(m[4] || 0), quota: Number(m[5] || 0) });
+// answers 404. Keys can instead come from KEYS_FILE (below), applied without a restart.
+// Errors name entries by position only: the content is never echoed into logs, in case a
+// real key was pasted in by mistake.
+function parseKeyEntries(entries, source) {
+  const map = new Map(); // id -> { hash: Buffer, expiresAt: ms or 0, rate: 0 = default, quota: 0 = none }
+  const errors = [];
+  entries.forEach((entry, i) => {
+    const m = typeof entry === 'string' && entry.match(/^([0-9a-f]{16}):([0-9a-f]{64}):(\d{1,10})(?::(\d{1,6}):(\d{1,10}))?$/);
+    if (!m && typeof entry === 'string' && entry.startsWith('fk_')) {
+      errors.push(`${source} entry ${i + 1} looks like an API key itself. Never put keys here: revoke that key, and use only what admin/flicker-keys.js export produces`);
+    } else if (!m) {
+      errors.push(`${source} entry ${i + 1} is not in the "id:fingerprint:expiry[:rate:quota]" form produced by admin/flicker-keys.js`);
+    } else if (map.has(m[1])) {
+      errors.push(`${source} entry ${i + 1} repeats an earlier key id`);
+    } else if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 100000)) {
+      errors.push(`${source} entry ${i + 1} has a rate limit outside 1 to 100000 per minute`);
+    } else {
+      map.set(m[1], { hash: Buffer.from(m[2], 'hex'), expiresAt: Number(m[3]) * 1000, rate: Number(m[4] || 0), quota: Number(m[5] || 0) });
+    }
+  });
+  return { map, errors };
+}
+let apiKeys = new Map();
+let publicPlans = []; // plans the operator offers on the API access page (from KEYS_FILE)
+const fromSetting = parseKeyEntries(String(process.env.API_KEYS || '').split(/[\s,]+/).filter(Boolean), 'API_KEYS');
+configErrors.push(...fromSetting.errors);
+apiKeys = fromSetting.map;
+
+// Control files: KEYS_FILE (keys and offered plans) and MAINTENANCE_FILE (a planned
+// maintenance window), both written by admin/flicker-keys.js and uploaded by the operator.
+// They are checked every CONTROL_FILE_CHECK_SECONDS and applied without a restart, so
+// unread secrets in memory are kept. A file that cannot be read or is invalid is ignored
+// (with a warning) and the last good version stays in force.
+function absolutePathSetting(name, example) {
+  const v = String(process.env[name] || '').trim();
+  if (v && !path.isAbsolute(v)) configErrors.push(`${name} must be an absolute path, e.g. ${example}`);
+  return v;
+}
+const KEYS_FILE = absolutePathSetting('KEYS_FILE', '/home/data/flicker-keys.json');
+const MAINTENANCE_FILE = absolutePathSetting('MAINTENANCE_FILE', '/home/data/flicker-maintenance.json');
+const CONTROL_FILE_CHECK_SECONDS = intSetting('CONTROL_FILE_CHECK_SECONDS', 15, 1, 300);
+if (KEYS_FILE && apiKeys.size > 0) {
+  configErrors.push('Set either API_KEYS or KEYS_FILE, not both (KEYS_FILE replaces API_KEYS and is applied without a restart)');
+}
+const PLAN_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+function parseKeysFile(text) {
+  const doc = JSON.parse(text);
+  if (!doc || doc.format !== 'flicker-keys' || doc.version !== 1 || !Array.isArray(doc.keys)) {
+    throw new Error('not a flicker-keys file (export it with admin/flicker-keys.js export --file)');
   }
-});
+  const { map, errors } = parseKeyEntries(doc.keys, 'KEYS_FILE');
+  if (errors.length) throw new Error(errors[0]);
+  const plans = (Array.isArray(doc.plans) ? doc.plans : []).filter(
+    (p) => p && PLAN_NAME_RE.test(p.name) && Number.isInteger(p.rate) && p.rate >= 1 && p.rate <= 100000 &&
+      Number.isInteger(p.quota) && p.quota >= 0 && (p.note === undefined || (typeof p.note === 'string' && p.note.length <= 200)),
+  );
+  return { map, plans };
+}
+let maintenance = null; // { from: ms, until: ms, note: string } or null
+function parseMaintenanceFile(text) {
+  const doc = JSON.parse(text);
+  if (!doc || doc.format !== 'flicker-maintenance' || doc.version !== 1) {
+    throw new Error('not a flicker-maintenance file (write it with admin/flicker-keys.js maintenance)');
+  }
+  if (doc.window === null || doc.window === undefined) return null;
+  const { from, until, note } = doc.window;
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(until) || until <= from) throw new Error('window needs from and until, with until after from');
+  if (note !== undefined && (typeof note !== 'string' || note.length > 200)) throw new Error('note must be text of at most 200 characters');
+  return { from, until, note: note || '' };
+}
+const controlState = {}; // file -> "mtime:size" last applied
+function checkControlFile(file, apply, label) {
+  if (!file) return;
+  let st;
+  try {
+    st = fs.statSync(file);
+  } catch (e) {
+    if (e.code === 'ENOENT') {
+      if (controlState[file] !== 'missing') {
+        console.warn(`${label}: ${file} not found; ${label === 'MAINTENANCE_FILE' ? 'no maintenance planned' : 'keeping the keys already loaded (none at startup)'}`);
+        if (label === 'MAINTENANCE_FILE') maintenance = null;
+        controlState[file] = 'missing';
+      }
+      return;
+    }
+    console.warn(`${label}: cannot read ${file} (${e.code})`);
+    return;
+  }
+  const stamp = `${st.mtimeMs}:${st.size}`;
+  if (controlState[file] === stamp) return;
+  controlState[file] = stamp;
+  try {
+    if (st.size > 1024 * 1024) throw new Error('larger than 1 MB');
+    apply(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.warn(`${label}: ignored ${file} (${e.message}); the previous version stays in force`);
+  }
+}
+function checkControlFiles() {
+  checkControlFile(KEYS_FILE, (text) => {
+    const { map, plans } = parseKeysFile(text);
+    apiKeys = map;
+    publicPlans = plans;
+    console.log(`KEYS_FILE: loaded ${map.size} key(s) and ${plans.length} offered plan(s)`);
+  }, 'KEYS_FILE');
+  checkControlFile(MAINTENANCE_FILE, (text) => {
+    maintenance = parseMaintenanceFile(text);
+    console.log(`MAINTENANCE_FILE: ${maintenance ? `maintenance ${new Date(maintenance.from).toISOString()} to ${new Date(maintenance.until).toISOString()}` : 'no maintenance planned'}`);
+  }, 'MAINTENANCE_FILE');
+}
+
+// Maintenance: before the window, a banner shows and only lifetimes that end before it starts
+// are offered or accepted; from the start (or once even the shortest lifetime would overrun it)
+// new secrets cannot be created and the create page shows the maintenance notice. Links that
+// already exist can still be opened until the server actually restarts. The window ends by
+// itself at the expected time.
+function maintenanceNow(now = Date.now()) {
+  if (!maintenance || now >= maintenance.until) return null;
+  const creationBlocked = now >= maintenance.from || now + ALLOWED_TTLS[0] * 1000 > maintenance.from;
+  return { ...maintenance, active: now >= maintenance.from, creationBlocked };
+}
+function ttlFitsMaintenance(ttl, now = Date.now()) {
+  const m = maintenanceNow(now);
+  return !m || now + ttl * 1000 <= m.from;
+}
+function maintenanceBody(m) {
+  return {
+    error: m.active
+      ? `Flicker is under maintenance; expected back at ${new Date(m.until).toISOString()}`
+      : `New secrets are paused before planned maintenance from ${new Date(m.from).toISOString()} to ${new Date(m.until).toISOString()}`,
+    maintenance: { from: m.from, until: m.until },
+  };
+}
+const retryAfter = (m) => ({ 'Retry-After': String(Math.max(1, Math.ceil((m.until - Date.now()) / 1000))) });
+
+// Optional "Request API access" page (API_ACCESS_PAGE=1). It stores nothing: the visitor's
+// browser composes an email to CONTACT_EMAIL.
+const API_ACCESS_PAGE = boolSetting('API_ACCESS_PAGE', false);
+if (API_ACCESS_PAGE && !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(process.env.CONTACT_EMAIL || '')) {
+  configErrors.push('API_ACCESS_PAGE needs CONTACT_EMAIL set to a valid email address (requests are emailed there)');
+}
 const API_RATE_LIMIT_PER_MIN = intSetting('API_RATE_LIMIT_PER_MIN', 60, 1, 100000);
 const API_AUTH_FAILURES_PER_MIN = 10; // per client address, then 429 until the minute is up
 
@@ -177,6 +300,9 @@ if (configErrors.length) {
   }
   throw new Error(message);
 }
+checkControlFiles();
+if (KEYS_FILE || MAINTENANCE_FILE) setInterval(checkControlFiles, CONTROL_FILE_CHECK_SECONDS * 1000).unref();
+
 const ALTCHA_TTL_MS = ALTCHA_TTL_SECONDS * 1000;
 const MAX_USED_CHALLENGES = 100000;
 // nonce -> expiry (ms). A solved challenge can be used once only.
@@ -278,7 +404,9 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/local-time.js': ['local-time.js', 'text/javascript; charset=utf-8'],
 };
+if (API_ACCESS_PAGE) STATIC['/api-access.js'] = ['api-access.js', 'text/javascript; charset=utf-8'];
 const staticCache = {};
 for (const [route, [file]] of Object.entries(STATIC)) {
   staticCache[route] = fs.readFileSync(path.join(__dirname, 'public', file));
@@ -334,17 +462,60 @@ const LEGAL_TOKENS = {
   TTL_RANGE: escapeHtml(`${humanDuration(ALLOWED_TTLS[0])} to ${humanDuration(MAX_TTL_SECONDS)}`),
   TTL_DEFAULT: escapeHtml(humanDuration(DEFAULT_TTL)),
 };
-// The create page lists only the lifetimes this server allows, default preselected.
-const TTL_OPTIONS = ALLOWED_TTLS.map(
-  (t) => `<option value="${t}"${t === DEFAULT_TTL ? ' selected' : ''}>${escapeHtml(humanDuration(t))}</option>`,
-).join('\n          ');
 // Ordinary link: nothing loads from the other site unless the visitor clicks it.
 const SUPPORT_LINK = SUPPORT_URL
   ? `<span aria-hidden="true">·</span>\n        <a href="${escapeHtml(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>`
   : '';
-staticCache['/'] = Buffer.from(
-  staticCache['/'].toString('utf8').replace('{{TTL_OPTIONS}}', TTL_OPTIONS).replace('{{SUPPORT_LINK}}', SUPPORT_LINK),
-);
+const API_ACCESS_LINK = API_ACCESS_PAGE ? '<span aria-hidden="true">·</span>\n        <a href="/api-access">API access</a>' : '';
+const INDEX_TEMPLATE = staticCache['/'].toString('utf8').replace('{{SUPPORT_LINK}}', SUPPORT_LINK).replace('{{API_ACCESS_LINK}}', API_ACCESS_LINK);
+const MAINTENANCE_TEMPLATE = fs.readFileSync(path.join(__dirname, 'public', 'maintenance.html'), 'utf8');
+const ACCESS_TEMPLATE = API_ACCESS_PAGE ? fs.readFileSync(path.join(__dirname, 'public', 'api-access.html'), 'utf8') : '';
+
+// "Sat, 10 Jan 2027 09:00 UTC" inside <time>, converted to the visitor's zone by local-time.js.
+function timeHtml(ms) {
+  const iso = new Date(ms).toISOString();
+  const utc = new Date(ms).toUTCString().replace(/:\d\d GMT$/, ' UTC');
+  return `<time datetime="${iso}" data-local>${escapeHtml(utc)}</time>`;
+}
+const utcText = (ms) => escapeHtml(new Date(ms).toUTCString().replace(/:\d\d GMT$/, ' UTC'));
+
+// The create page lists only the lifetimes this server allows (and, before planned
+// maintenance, only those that end before it starts), default preselected.
+function renderIndex(now = Date.now()) {
+  const m = maintenanceNow(now);
+  const ttls = ALLOWED_TTLS.filter((t) => ttlFitsMaintenance(t, now));
+  const def = ttls.includes(DEFAULT_TTL) ? DEFAULT_TTL : ttls[ttls.length - 1];
+  const options = ttls.map((t) => `<option value="${t}"${t === def ? ' selected' : ''}>${escapeHtml(humanDuration(t))}</option>`).join('\n          ');
+  const notice = m
+    ? `<div class="maint-banner" role="status"><strong>Planned maintenance:</strong> ${timeHtml(m.from)} to ${timeHtml(m.until)}. New links expire before it starts; unopened links may stop working during it.${m.note ? ` ${escapeHtml(m.note)}` : ''}</div>`
+    : '';
+  return INDEX_TEMPLATE.replace('{{TTL_OPTIONS}}', options).replace('{{NOTICE}}', notice);
+}
+function renderMaintenance(m) {
+  return MAINTENANCE_TEMPLATE.replace('{{HEADING}}', m.active ? 'Flicker is under maintenance' : 'Planned maintenance is about to start')
+    .replace('{{SINCE_LABEL}}', m.active ? 'Down since' : 'Starts')
+    .replace('{{SINCE}}', timeHtml(m.from))
+    .replace('{{UNTIL}}', timeHtml(m.until))
+    .replace('{{NOTE}}', m.note ? `<p>${escapeHtml(m.note)}</p>` : '')
+    .replace('{{SINCE_UTC}}', utcText(m.from))
+    .replace('{{UNTIL_UTC}}', utcText(m.until));
+}
+function renderAccess() {
+  const plans = publicPlans;
+  const options = plans
+    .map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}: ${p.rate}/min, ${p.quota ? `${p.quota.toLocaleString('en')} links/month` : 'unlimited links'}</option>`)
+    .concat('<option value="Not sure / custom">Not sure, or something custom</option>')
+    .join('\n            ');
+  const table = plans.length
+    ? `<table class="plans"><thead><tr><th scope="col">Plan</th><th scope="col">Requests per minute</th><th scope="col">Links per month</th><th scope="col">Notes</th></tr></thead><tbody>${plans
+        .map((p) => `<tr><td>${escapeHtml(p.name)}</td><td>${p.rate.toLocaleString('en')}</td><td>${p.quota ? p.quota.toLocaleString('en') : 'Unlimited'}</td><td>${escapeHtml(p.note || '')}</td></tr>`)
+        .join('')}</tbody></table>`
+    : '<p>Plans are agreed individually. Describe what you need in the form.</p>';
+  return ACCESS_TEMPLATE.replace('{{CONTACT_EMAIL}}', escapeHtml(process.env.CONTACT_EMAIL || ''))
+    .replace('{{PLAN_OPTIONS}}', options)
+    .replace('{{PLANS_TABLE}}', table)
+    .replace('{{TTL_RANGE}}', escapeHtml(`${humanDuration(ALLOWED_TTLS[0])} to ${humanDuration(MAX_TTL_SECONDS)}`));
+}
 
 const LEGAL = { '/privacy': 'privacy.html', '/data-collection': 'data-collection.html', '/terms': 'terms.html' };
 for (const [route, file] of Object.entries(LEGAL)) {
@@ -499,7 +670,7 @@ function authenticate(req) {
   const header = String(req.headers.authorization || '');
   const m = header.match(/^Bearer (\S+)$/);
   const parts = m && m[1].match(API_KEY_RE);
-  const record = parts ? API_KEY_MAP.get(parts[1]) : undefined;
+  const record = parts ? apiKeys.get(parts[1]) : undefined;
   // Always hash and compare, so a wrong id and a wrong secret take the same time.
   const presented = crypto.createHash('sha256').update(parts ? parts[2] : header).digest();
   const matches = crypto.timingSafeEqual(presented, record ? record.hash : DUMMY_HASH) && Boolean(record);
@@ -563,7 +734,7 @@ function countUsage(keyId) {
 // Create-only API for scripts, the CLI and the MCP server. Callers encrypt before sending,
 // exactly like the web page: the server receives ciphertext only and never the key.
 async function handleApi(req, res, route) {
-  if (API_KEY_MAP.size === 0) return send(res, 404, { error: 'Not found' });
+  if (apiKeys.size === 0) return send(res, 404, { error: 'Not found' });
   const isCreate = route === '/api/v1/secrets' && req.method === 'POST';
   const isLimits = route === '/api/v1/limits' && req.method === 'GET';
   const isUsage = route === '/api/v1/usage' && req.method === 'GET';
@@ -571,7 +742,7 @@ async function handleApi(req, res, route) {
 
   const auth = authenticate(req);
   if (auth.error) return send(res, auth.status, { error: auth.error }, undefined, auth.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {});
-  const key = API_KEY_MAP.get(auth.keyId);
+  const key = apiKeys.get(auth.keyId);
   const ratePerMinute = key.rate || API_RATE_LIMIT_PER_MIN;
   if (rateLimited(`apikey:${auth.keyId}`, ratePerMinute)) return send(res, 429, { error: 'Rate limit for this API key reached; try again in a minute' });
 
@@ -588,13 +759,28 @@ async function handleApi(req, res, route) {
   }
 
   if (isLimits) {
-    return send(res, 200, { ttls: ALLOWED_TTLS, defaultTtl: DEFAULT_TTL, maxCiphertextChars: MAX_CIPHERTEXT_BYTES, maxPlaintextBytes: Math.floor((MAX_CIPHERTEXT_BYTES * 3) / 4) - 28 });
+    const m = maintenanceNow();
+    const ttls = m && m.creationBlocked ? [] : ALLOWED_TTLS.filter((t) => ttlFitsMaintenance(t));
+    return send(res, 200, {
+      ttls,
+      defaultTtl: ttls.includes(DEFAULT_TTL) ? DEFAULT_TTL : ttls[ttls.length - 1] ?? null,
+      maxCiphertextChars: MAX_CIPHERTEXT_BYTES,
+      maxPlaintextBytes: Math.floor((MAX_CIPHERTEXT_BYTES * 3) / 4) - 28,
+      maintenance: m ? { from: m.from, until: m.until } : null,
+    });
   }
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Content-Type must be application/json' });
   const body = await readJson(req, MAX_BODY_BYTES);
   const { data, ttl } = body || {};
-  if (!validCiphertext(data)) return send(res, 400, { error: 'Invalid payload: data must be base64url ciphertext (IV + AES-256-GCM output)' });
+  if (!validCiphertext(data)) {
+    return send(res, 400, { error: 'Invalid payload: data must be ciphertext encoded as base64url (letters, digits, - and _; at least 38 characters), never plain text. Encrypt on your side first: see docs/api.md, "Encryption format", or use the CLI, MCP server or client library' });
+  }
   if (!ALLOWED_TTLS.includes(ttl)) return send(res, 400, { error: `Invalid ttl; allowed values (seconds): ${ALLOWED_TTLS.join(', ')}` });
+  const m = maintenanceNow();
+  if (m && m.creationBlocked) return send(res, 503, maintenanceBody(m), undefined, retryAfter(m));
+  if (!ttlFitsMaintenance(ttl)) {
+    return send(res, 400, { error: `Invalid ttl; planned maintenance starts at ${new Date(m.from).toISOString()}, so the link must expire before then (see GET /api/v1/limits)`, maintenance: { from: m.from, until: m.until } });
+  }
   if (key.quota && usedThisMonth(auth.keyId) >= key.quota) {
     return send(res, 429, { error: 'Monthly quota for this API key reached; it resets on the 1st of next month (UTC)' });
   }
@@ -615,11 +801,19 @@ async function handle(req, res) {
     return send(res, ok ? 200 : 503, { ok });
   }
 
-  // Static files. /s/<id> serves the same page; the client decides what to show.
-  if (req.method === 'GET' && (STATIC[route] || /^\/s\/[A-Za-z0-9_-]{22}$/.test(route))) {
-    const key = STATIC[route] ? route : '/';
-    return send(res, 200, staticCache[key], STATIC[key][1]);
+  // The create page (or, while new secrets are paused for maintenance, the maintenance page).
+  // /s/<id> serves the create page too; the client decides what to show, and existing links
+  // can still be opened during maintenance until the server restarts.
+  const isRevealPage = /^\/s\/[A-Za-z0-9_-]{22}$/.test(route);
+  if (req.method === 'GET' && (route === '/' || isRevealPage)) {
+    const m = maintenanceNow();
+    if (m && m.creationBlocked && !isRevealPage) return send(res, 503, renderMaintenance(m), 'text/html; charset=utf-8', retryAfter(m));
+    return send(res, 200, renderIndex(), 'text/html; charset=utf-8');
   }
+  if (req.method === 'GET' && route === '/api-access' && API_ACCESS_PAGE) {
+    return send(res, 200, renderAccess(), 'text/html; charset=utf-8');
+  }
+  if (req.method === 'GET' && STATIC[route]) return send(res, 200, staticCache[route], STATIC[route][1]);
 
   if (route.startsWith('/api/v1/')) return handleApi(req, res, route);
 
@@ -636,6 +830,9 @@ async function handle(req, res) {
     const { data, ttl, altcha: altchaPayload } = body || {};
     if (!validCiphertext(data)) return send(res, 400, { error: 'Invalid payload' });
     if (!ALLOWED_TTLS.includes(ttl)) return send(res, 400, { error: 'Invalid expiry' });
+    const m = maintenanceNow();
+    if (m && m.creationBlocked) return send(res, 503, maintenanceBody(m), undefined, retryAfter(m));
+    if (!ttlFitsMaintenance(ttl)) return send(res, 400, { error: `Choose a shorter expiry: planned maintenance starts at ${new Date(m.from).toISOString()}. Reload the page to see the options.` });
     if (!(await verifyAltcha(altchaPayload))) {
       return send(res, 403, { error: 'Bot check failed. Please wait for the check to finish, or reload the page and try again.' });
     }

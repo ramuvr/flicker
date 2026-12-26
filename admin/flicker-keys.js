@@ -195,6 +195,29 @@ function apiKeysValue(vault) {
     .join(',');
 }
 
+// KEYS_FILE content: the same entries as API_KEYS plus the plans marked public (shown on the
+// optional API access page). No usable keys, no customer details.
+function keysFileContent(vault) {
+  const value = apiKeysValue(vault);
+  return {
+    format: 'flicker-keys',
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    keys: value ? value.split(',') : [],
+    plans: vault.plans.filter((p) => p.public).map((p) => ({ name: p.name, rate: p.ratePerMinute, quota: p.monthlyQuota, ...(p.note && { note: p.note }) })),
+  };
+}
+
+function writeJsonAtomic(target, obj) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(obj, null, 1)}\n`);
+  fs.renameSync(tmp, target);
+}
+
+const uploadHint = (local, remote) =>
+  `Upload it (no restart; the server applies it within CONTROL_FILE_CHECK_SECONDS, default 15 s):\n  az webapp deploy --resource-group <group> --name <app> --type static --clean false --restart false --src-path "${local}" --target-path ${remote}`;
+
 function printExport(vault) {
   const value = apiKeysValue(vault);
   console.log('\nServer setting API_KEYS (replace the whole value; contains no usable keys):');
@@ -283,18 +306,86 @@ function importUsage(vault, fileText) {
 const USAGE = `Usage: node admin/flicker-keys.js <command> [--vault FILE|FOLDER]
 
   init                                   create an empty encrypted vault
-  plan set NAME --rate N --quota N [--note TEXT]
-                                         add or change a plan (rate per minute; links per month, 0 = unlimited)
+  plan set NAME --rate N --quota N [--note TEXT] [--public yes|no]
+                                         add or change a plan (rate per minute; links per month, 0 = unlimited;
+                                         public plans are listed on the optional API access page)
   plan list | plan remove NAME
   create --label TEXT [--plan NAME] [--ref TEXT] [--expires YYYY-MM-DD]
                                          issue a key (shown once)
   update ID [--plan NAME|none] [--expires YYYY-MM-DD|never] [--label TEXT] [--ref TEXT]
-  list [--csv] | show ID | revoke ID | export
+  list [--csv] | show ID | revoke ID
+  export [--file PATH]                   print API_KEYS, or write the keys file for KEYS_FILE (applied without a restart)
   usage import FILE                      import the usage file downloaded from the server
   usage report [--month YYYY-MM] [--csv] links created per key against its plan
   backup --to FOLDER                     write a dated copy of the vault and check it opens
   verify                                 open the vault and check its contents
-  passphrase                             change the vault passphrase`;
+  passphrase                             change the vault passphrase
+  maintenance schedule --from WHEN --until WHEN [--note TEXT] [--file PATH]
+  maintenance extend --until WHEN [--file PATH] | maintenance end [--file PATH] | maintenance show [--file PATH]
+                                         write the MAINTENANCE_FILE (no vault needed). WHEN = now, "YYYY-MM-DD HH:MM"
+                                         (this computer's time zone) or an ISO time with Z or an offset`;
+
+// Maintenance file: one planned window. The expected end is always required, because the
+// site shows it to visitors. Times without a zone are this computer's local time.
+function whenArg(v, flag) {
+  if (v === undefined) fail(`${flag} is required${flag === '--until' ? ': say when the site is expected to be back' : ''}`);
+  if (v === 'now') return Date.now();
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);
+  const t = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : /(Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  if (!Number.isFinite(t)) fail(`${flag} must be now, "YYYY-MM-DD HH:MM" or an ISO time with Z or an offset`);
+  return t;
+}
+const fmtWhen = (t) => `${new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })} (${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC)`;
+function readMaintenance(target) {
+  try {
+    const doc = JSON.parse(fs.readFileSync(target, 'utf8'));
+    if (doc.format !== 'flicker-maintenance' || doc.version !== 1) fail(`${target} is not a maintenance file`);
+    return doc.window || null;
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    fail(`Could not read ${target}`);
+  }
+}
+function writeMaintenance(target, window) {
+  writeJsonAtomic(target, { format: 'flicker-maintenance', version: 1, updatedAt: new Date().toISOString(), window });
+}
+function maintenanceCommand(sub, args) {
+  const target = path.resolve(args.file || 'flicker-maintenance.json');
+  const now = Date.now();
+  const checkWindow = (from, until) => {
+    if (until <= from) fail('--until must be after --from');
+    if (until <= now) fail('--until must be in the future');
+    if (from > now + 366 * 86400000) fail('--from must be within a year');
+    if (until - from > 30 * 86400000) fail('A maintenance window can be at most 30 days');
+  };
+  if (sub === 'schedule') {
+    const from = whenArg(args.from, '--from');
+    const until = whenArg(args.until, '--until');
+    checkWindow(from, until);
+    const note = args.note === undefined ? undefined : text(args.note, '--note', 200);
+    writeMaintenance(target, { from, until, ...(note && { note }) });
+    console.log(`Maintenance planned from ${fmtWhen(from)}\n                    until ${fmtWhen(until)}.`);
+    console.log('Before it starts, the site shows a banner and offers only links that expire before the start; during it, new links are paused and the maintenance page shows the expected end. It ends by itself at --until.');
+  } else if (sub === 'extend') {
+    const w = readMaintenance(target);
+    if (!w) fail(`No maintenance planned in ${target}`);
+    const until = whenArg(args.until, '--until');
+    checkWindow(w.from, until);
+    writeMaintenance(target, { ...w, until });
+    console.log(`Maintenance now expected to end ${fmtWhen(until)}.`);
+  } else if (sub === 'end') {
+    writeMaintenance(target, null);
+    console.log('Maintenance ended (or cancelled): the site returns to normal once this file is uploaded.');
+  } else if (sub === 'show') {
+    const w = readMaintenance(target);
+    console.log(w ? `Planned: ${fmtWhen(w.from)} to ${fmtWhen(w.until)}${w.note ? `\nNote: ${w.note}` : ''}` : 'No maintenance planned.');
+    return;
+  } else {
+    fail('Use: maintenance schedule --from WHEN --until WHEN [--note TEXT] | maintenance extend --until WHEN | maintenance end | maintenance show');
+  }
+  console.log(`Wrote ${target}.`);
+  console.log(uploadHint(target, '/home/data/flicker-maintenance.json'));
+}
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -318,10 +409,12 @@ async function main() {
       const ratePerMinute = intArg(args.rate, '--rate (requests per minute)', 1, MAX_RATE);
       const monthlyQuota = intArg(args.quota, '--quota (links per month, 0 = unlimited)', 0, MAX_QUOTA);
       const note = args.note === undefined ? undefined : text(args.note, '--note', 200);
+      if (args.public !== undefined && !['yes', 'no'].includes(args.public)) fail('--public must be yes or no');
+      const isPublic = args.public === undefined ? undefined : args.public === 'yes';
       const { passphrase, vault } = await openVault(file);
       const existing = findPlan(vault, name);
-      if (existing) Object.assign(existing, { ratePerMinute, monthlyQuota, ...(note !== undefined && { note }), updatedAt: new Date().toISOString() });
-      else vault.plans.push({ name, ratePerMinute, monthlyQuota, note: note || '', createdAt: new Date().toISOString() });
+      if (existing) Object.assign(existing, { ratePerMinute, monthlyQuota, ...(note !== undefined && { note }), ...(isPublic !== undefined && { public: isPublic }), updatedAt: new Date().toISOString() });
+      else vault.plans.push({ name, ratePerMinute, monthlyQuota, note: note || '', public: isPublic === true, createdAt: new Date().toISOString() });
       writeVault(file, vault, passphrase);
       const users = vault.keys.filter((k) => k.plan === name && isActive(k)).length;
       console.log(`${existing ? 'Updated' : 'Added'} plan "${name}": ${ratePerMinute} requests per minute, ${quotaText(monthlyQuota)} links per month. Active keys on it: ${users}.`);
@@ -333,7 +426,7 @@ async function main() {
       if (!vault.plans.length) return console.log('No plans yet. Keys without a plan use the server defaults (API_RATE_LIMIT_PER_MIN, no monthly quota).');
       for (const p of vault.plans) {
         const users = vault.keys.filter((k) => k.plan === p.name && isActive(k)).length;
-        console.log(`${p.name.padEnd(16)} ${String(p.ratePerMinute).padStart(6)}/min  ${quotaText(p.monthlyQuota).padStart(10)} links/month  ${String(users).padStart(4)} active keys  ${p.note || ''}`);
+        console.log(`${p.name.padEnd(16)} ${String(p.ratePerMinute).padStart(6)}/min  ${quotaText(p.monthlyQuota).padStart(10)} links/month  ${String(users).padStart(4)} active keys  ${p.public ? 'public ' : 'private'}  ${p.note || ''}`);
       }
       return;
     }
@@ -425,9 +518,19 @@ async function main() {
 
   if (command === 'export') {
     const { vault } = await openVault(file);
+    if (args.file) {
+      const target = path.resolve(args.file);
+      const content = keysFileContent(vault);
+      writeJsonAtomic(target, content);
+      console.log(`Wrote ${content.keys.length} active key(s) and ${content.plans.length} public plan(s) to ${target}.`);
+      console.log(uploadHint(target, '/home/data/flicker-keys.json'));
+      return;
+    }
     printExport(vault);
     return;
   }
+
+  if (command === 'maintenance') return maintenanceCommand(sub, args);
 
   if (command === 'usage') {
     if (sub === 'import') {
@@ -519,4 +622,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { applyKeystrokes, apiKeysValue, importUsage };
+module.exports = { applyKeystrokes, apiKeysValue, importUsage, keysFileContent };
