@@ -561,6 +561,7 @@ test('invalid settings stop the server at startup with a clear message', () => {
     ALTCHA_TTL_SECONDS: '5',
     HTTPS_REDIRECT: 'maybe',
     PUBLIC_HOSTNAME: 'https://evil.example/path',
+    SUPPORT_URL: 'javascript:alert(1)',
     ALTCHA_HMAC_SECRET: 'too-short',
     PORT: '99999',
     MAX_SECRET_TTL_HOURS: '200',
@@ -656,6 +657,36 @@ test('PUBLIC_HOSTNAME pins the HTTPS redirect target, whatever Host header the r
     "s.on('end',()=>{console.log((d.match(/^Location: (.*)$/mi)||[])[1]);server.close();});});";
   const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, PUBLIC_HOSTNAME: 'Secrets.Example.com', TRUST_PROXY_HOPS: '1' }, encoding: 'utf8', timeout: 5000 });
   assert.strictEqual(r.stdout.trim(), 'https://secrets.example.com/s/abc?x=1');
+});
+
+function homePageWith(env) {
+  const script = "const {server}=require('./server.js');server.listen(0,async()=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/');" +
+    "console.log(JSON.stringify({csp:r.headers.get('content-security-policy'),html:await r.text()}));server.close();});";
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
+  return JSON.parse(r.stdout.trim());
+}
+
+test('footer shows the support link as a plain new-tab link; SUPPORT_URL changes or hides it', () => {
+  const def = homePageWith({});
+  assert.match(def.html, /<a href="https:\/\/buymeacoffee\.com\/ramuv" target="_blank" rel="noopener noreferrer">Buy me a coffee<\/a>/);
+  assert.doesNotMatch(def.html, /\{\{SUPPORT_LINK\}\}/);
+  assert.doesNotMatch(def.html, /The decryption key is in the part of the link/);
+  // Strict CSP still applies: the link loads nothing from the other site.
+  assert.match(def.csp, /default-src 'none'/);
+  assert.doesNotMatch(def.csp, /buymeacoffee/);
+  assert.match(homePageWith({ SUPPORT_URL: 'https://example.org/tip?a=1&b="x"' }).html, /href="https:\/\/example\.org\/tip\?a=1&amp;b=%22x%22"/);
+  const hidden = homePageWith({ SUPPORT_URL: 'none' }).html;
+  assert.doesNotMatch(hidden, /Buy me a coffee/);
+  assert.doesNotMatch(hidden, /\{\{SUPPORT_LINK\}\}/);
+  for (const bad of ['http://example.org', 'https://user:pw@example.org', 'not a url']) {
+    assert.strictEqual(runServer({ SUPPORT_URL: bad }).status, 1, bad);
+  }
+});
+
+test('policy pages explain links to other websites', async () => {
+  for (const route of ['/privacy', '/data-collection', '/terms']) {
+    assert.match(await (await fetch(base + route)).text(), /Buy me a coffee/, route);
+  }
 });
 
 // ---------- Create-only API (/api/v1) ----------
