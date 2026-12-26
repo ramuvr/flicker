@@ -9,7 +9,7 @@ Formal specification: [openapi.yaml](openapi.yaml) (OpenAPI 3.1).
 - **Zero knowledge, as on the website.** The caller encrypts the secret before sending it. The server receives only ciphertext and never the decryption key, which travels in the link's `#fragment`. Use the provided [client library, CLI or MCP server](../clients/README.md), which do this for you.
 - **API keys required.** Keys are issued offline by the administrator (see [Issuing and revoking keys](#issuing-and-revoking-keys)). The server stores only a SHA-256 fingerprint of each key and compares in constant time.
 - **HTTPS only.** Plain-HTTP requests are refused (403).
-- **Limits.** 60 requests per minute per key (`API_RATE_LIMIT_PER_MIN`); 10 failed authentications per minute per client address, then that address gets 429 until the minute is over; same size cap (256 KB of ciphertext) and lifetimes as the website.
+- **Limits.** Each key has a requests-per-minute limit and, if it is on a plan with a quota, a monthly limit on links created (calendar month, UTC). Keys without a plan get 60 requests per minute (`API_RATE_LIMIT_PER_MIN`) and no monthly limit. 10 failed authentications per minute per client address, then that address gets 429 until the minute is over. Same size cap (256 KB of ciphertext) and lifetimes as the website.
 - **Not callable from web pages.** No CORS headers are sent, so other websites cannot use a visitor's browser to call the API.
 - **Off by default.** With no `API_KEYS` configured, every `/api/v1/*` path answers 404.
 
@@ -66,7 +66,7 @@ Response `201`:
 | 403 | Request made over plain HTTP |
 | 413 | Body too large |
 | 415 | `Content-Type` is not `application/json` |
-| 429 | Per-key rate limit, or too many failed authentications from this address |
+| 429 | Per-key rate limit, monthly quota reached (`Monthly quota for this API key reached; it resets on the 1st of next month (UTC)`), or too many failed authentications from this address |
 | 503 | Server memory cap reached; try later |
 
 ### `GET /api/v1/limits`
@@ -76,6 +76,16 @@ Returns what this server allows, so clients can validate before sending.
 ```json
 { "ttls": [300, 1800, 3600, 14400, 43200, 86400], "defaultTtl": 86400, "maxCiphertextChars": 262144, "maxPlaintextBytes": 196580 }
 ```
+
+### `GET /api/v1/usage`
+
+This key's use in the current calendar month (UTC) and its limits. Counts only links that were created (requests refused for any reason are not counted).
+
+```json
+{ "month": "2027-01", "linksCreated": 412, "monthlyQuota": 1000, "remaining": 588, "ratePerMinute": 30, "keyExpiresAt": 1830297599000 }
+```
+
+`monthlyQuota` and `remaining` are `null` when the key has no monthly limit; `keyExpiresAt` (milliseconds since 1970-01-01 UTC) is `null` when the key does not expire. From a shell: `node clients/cli/flicker.js usage`.
 
 ## Example (Node.js 22+)
 
@@ -89,19 +99,15 @@ Or from a shell: `printf '%s' "$SECRET" | node clients/cli/flicker.js create --e
 
 ## Issuing and revoking keys
 
-Keys are managed with `admin/flicker-keys.js` on the **administrator's own computer**, never on the web server. It keeps an encrypted vault file (AES-256-GCM; key derived from your passphrase with scrypt, N=2^17) holding each key's id, label, dates and SHA-256 fingerprint. The key itself is shown once, at creation, and stored nowhere.
+Keys, plans and usage records are managed offline with `admin/flicker-keys.js` on the **administrator's own computer**, never on the web server. It keeps an encrypted vault file (AES-256-GCM; key derived from your passphrase with scrypt, N=2^17). Each key is shown once, at creation, and stored nowhere.
 
 ```bash
-node admin/flicker-keys.js init                                   # once: create the vault (~/.flicker/keys.vault)
-node admin/flicker-keys.js create --label "Deploy pipeline"       # prints the key once + the API_KEYS value
-node admin/flicker-keys.js create --label "Contractor" --expires 2027-06-30
-node admin/flicker-keys.js list
-node admin/flicker-keys.js revoke <id>                            # prints the updated API_KEYS value
-node admin/flicker-keys.js export                                 # prints API_KEYS for all active keys
+node admin/flicker-keys.js init
+node admin/flicker-keys.js plan set starter --rate 30 --quota 1000
+node admin/flicker-keys.js create --label "Acme Pty Ltd" --ref INV-1001 --plan starter --expires 2027-12-31
+node admin/flicker-keys.js revoke <id>
 ```
 
-After `create` or `revoke`, paste the printed `API_KEYS` value into the server's settings (App Service > Environment variables), replacing the old value. The app restarts and the change takes effect. The value contains only `id:fingerprint:expiry` entries and cannot be used to call the API.
+Each change prints a new `API_KEYS` value: paste it into the server's settings, replacing the old value. Entries look like `id:fingerprint:expiry` or, for keys on a plan, `id:fingerprint:expiry:ratePerMinute:monthlyQuota`. They cannot be used to call the API.
 
-On Linux and macOS the vault file is created readable by your user only. Windows does not use those permission bits; there the vault is protected by its folder's access list, and the default folder (`%USERPROFILE%\.flicker`) is private to your account. Do not move it to a shared or synced folder.
-
-Keep the vault and an offline backup on your own storage, outside any repository (`*.vault` is in `.gitignore`), and the passphrase in a password manager. Losing the vault only means you cannot list old keys; you can create a new vault and new keys. A lost key cannot be recovered: revoke it and issue a new one.
+Plans, renewals, monthly usage reports, backups, moving the vault to another computer and recovery are covered in the administrator guide: [key-management.md](key-management.md).

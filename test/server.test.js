@@ -16,8 +16,11 @@ const mkKey = (id) => ({ id, secret: keyCrypto.randomBytes(32).toString('base64u
 const API = mkKey('a1b2c3d4e5f60718');
 const RL = mkKey('b1b2c3d4e5f60718'); // used only by the rate-limit test
 const EXPIRED = mkKey('0123456789abcdef');
+const PLAN = mkKey('c1c2c3d4e5f60718'); // plan: 50 per minute, 2 links per month
+const SLOW = mkKey('d1d2c3d4e5f60718'); // plan: 3 per minute, unlimited links
 const bearer = (k) => `Bearer fk_${k.id}_${k.secret}`;
-process.env.API_KEYS = [`${API.id}:${sha(API.secret)}:0`, `${RL.id}:${sha(RL.secret)}:0`, `${EXPIRED.id}:${sha(EXPIRED.secret)}:${Math.floor(Date.now() / 1000) - 60}`].join(',');
+process.env.API_KEYS = [`${API.id}:${sha(API.secret)}:0`, `${RL.id}:${sha(RL.secret)}:0`, `${EXPIRED.id}:${sha(EXPIRED.secret)}:${Math.floor(Date.now() / 1000) - 60}`,
+  `${PLAN.id}:${sha(PLAN.secret)}:0:50:2`, `${SLOW.id}:${sha(SLOW.secret)}:0:3:0`].join(',');
 process.env.API_RATE_LIMIT_PER_MIN = '20';
 // Hostile operator settings: must be rendered as text, never as markup.
 process.env.OPERATOR_NAME = '<script>alert(1)</script> & "Co"';
@@ -591,8 +594,9 @@ test('API_KEYS errors never echo the setting content, even a key pasted by mista
 
 test('valid settings start normally (process keeps running until stopped)', () => {
   const r = runServer({ RATE_LIMIT_PER_MIN: '60', TRUST_PROXY_HOPS: '2', HTTPS_REDIRECT: 'false', ALTCHA_TTL_SECONDS: '900' });
-  assert.strictEqual(r.status, null, `exited early: ${r.stderr}`);
-  assert.strictEqual(r.signal, 'SIGTERM');
+  // Stopped by the test's timeout: SIGTERM. On Linux and macOS the server saves usage counts
+  // and exits with 0; Windows ends the process directly (signal SIGTERM).
+  assert.ok(r.status === 0 || r.signal === 'SIGTERM', `exited early: ${r.status} ${r.stderr}`);
   assert.match(r.stdout, /Listening on port/);
 });
 
@@ -706,6 +710,14 @@ test('policy pages explain links to other websites', async () => {
   }
 });
 
+test('policy pages describe API usage counts, offline customer records and paid plans', async () => {
+  const dc = await (await fetch(base + '/data-collection')).text();
+  assert.match(dc, /links created per API key ID, per calendar month/);
+  assert.match(dc, /offline, encrypted key records/);
+  assert.match(await (await fetch(base + '/privacy')).text(), /number of links created with each key per calendar month/);
+  assert.match(await (await fetch(base + '/terms')).text(), /Paid API access/);
+});
+
 // ---------- Create-only API (/api/v1) ----------
 
 const apiCreate = (body, { auth = bearer(API), ip = newIp(), headers = {} } = {}) =>
@@ -790,6 +802,95 @@ test('API: refused over plain HTTP, unknown paths 404, no CORS, key never echoed
   assert.strictEqual(pre.headers.get('access-control-allow-origin'), null);
   const bad = await apiCreate({ data: CT, ttl: 300 }, { auth: bearer({ id: API.id, secret: 'X'.repeat(43) }) });
   assert.ok(!(await bad.text()).includes('X'.repeat(43)));
+});
+
+// ---------- Plans, monthly quotas and usage ----------
+
+const usageOf = (k, ip = newIp()) => fetch(base + '/api/v1/usage', { headers: { Authorization: bearer(k), 'X-Forwarded-For': ip } });
+
+test('API plans: monthly quota stops creation after the limit and /api/v1/usage reports it', async () => {
+  const before = await (await usageOf(PLAN)).json();
+  assert.deepStrictEqual(before, { month: new Date().toISOString().slice(0, 7), linksCreated: 0, monthlyQuota: 2, remaining: 2, ratePerMinute: 50, keyExpiresAt: null });
+  assert.strictEqual((await apiCreate({ data: CT, ttl: 300 }, { auth: bearer(PLAN) })).status, 201);
+  assert.strictEqual((await apiCreate({ data: CT, ttl: 300 }, { auth: bearer(PLAN) })).status, 201);
+  const over = await apiCreate({ data: CT, ttl: 300 }, { auth: bearer(PLAN) });
+  assert.strictEqual(over.status, 429);
+  assert.match((await over.json()).error, /Monthly quota/);
+  const after = await (await usageOf(PLAN)).json();
+  assert.strictEqual(after.linksCreated, 2, 'refused requests are not counted');
+  assert.strictEqual(after.remaining, 0);
+  // Failed requests (bad input) are not counted either.
+  assert.strictEqual((await apiCreate({ data: 'bad', ttl: 300 }, { auth: bearer(API) })).status, 400);
+  assert.strictEqual((await usageOf(API)).status, 200);
+  assert.strictEqual((await usageOf(EXPIRED)).status, 401);
+  assert.strictEqual((await fetch(base + '/api/v1/usage')).status, 401);
+});
+
+test('API plans: a key without a plan uses the server rate limit and has no quota', async () => {
+  const u = await (await usageOf(API)).json();
+  assert.strictEqual(u.monthlyQuota, null);
+  assert.strictEqual(u.remaining, null);
+  assert.strictEqual(u.ratePerMinute, 20);
+});
+
+test('API plans: the plan rate limit replaces the server default for that key', async () => {
+  const statuses = [];
+  for (let i = 0; i < 4; i++) statuses.push((await usageOf(SLOW)).status);
+  assert.deepStrictEqual(statuses, [200, 200, 200, 429]);
+});
+
+test('API plans: invalid plan limits and USAGE_FILE values stop startup', () => {
+  const zeroRate = runServer({ API_KEYS: `${API.id}:${sha(API.secret)}:0:0:10` });
+  assert.strictEqual(zeroRate.status, 1);
+  assert.match(zeroRate.stderr, /rate limit outside 1 to 100000/);
+  const relative = runServer({ API_KEYS: `${API.id}:${sha(API.secret)}:0`, USAGE_FILE: 'usage.json' });
+  assert.strictEqual(relative.status, 1);
+  assert.match(relative.stderr, /USAGE_FILE must be an absolute path/);
+});
+
+test('API usage file: counts survive a restart, quotas carry over, and the file holds only ids and counts', async () => {
+  const os = require('node:os');
+  const fs = require('node:fs');
+  const { spawn } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flicker-usage-'));
+  const file = path.join(dir, 'data', 'usage.json');
+  const Q = mkKey('e1e2c3d4e5f60718');
+  const env = { PATH: process.env.PATH, API_KEYS: `${Q.id}:${sha(Q.secret)}:0:60:2`, USAGE_FILE: file, ALTCHA_HMAC_SECRET: 'x'.repeat(40) };
+  const start = async () => {
+    const p = 40000 + Math.floor(Math.random() * 20000);
+    const child = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...env, PORT: String(p) } });
+    await new Promise((resolve, reject) => {
+      child.stdout.on('data', (d) => /Listening/.test(d) && resolve());
+      child.on('exit', (code) => reject(new Error(`server exited ${code}`)));
+    });
+    return { child, url: `http://127.0.0.1:${p}` };
+  };
+  const call = (url, route, init = {}) => fetch(url + route, { ...init, headers: { Authorization: bearer(Q), 'Content-Type': 'application/json', ...(init.headers || {}) } });
+  const create = (url) => call(url, '/api/v1/secrets', { method: 'POST', body: JSON.stringify({ data: CT, ttl: 300 }) });
+  let s = await start();
+  try {
+    assert.strictEqual((await create(s.url)).status, 201);
+    await new Promise((r) => setTimeout(r, 2600)); // saved within 2 seconds
+    const text = fs.readFileSync(file, 'utf8');
+    const saved = JSON.parse(text);
+    assert.strictEqual(saved.format, 'flicker-usage');
+    assert.deepStrictEqual(saved.months[new Date().toISOString().slice(0, 7)], { [Q.id]: 1 });
+    assert.ok(!text.includes(Q.secret) && !text.includes(sha(Q.secret)) && !text.includes('127.0.0.1'), 'no keys, fingerprints or addresses');
+    if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  } finally {
+    s.child.kill();
+    await new Promise((r) => s.child.once('exit', r));
+  }
+  s = await start();
+  try {
+    assert.strictEqual((await (await call(s.url, '/api/v1/usage')).json()).linksCreated, 1, 'count restored after restart');
+    assert.strictEqual((await create(s.url)).status, 201);
+    assert.strictEqual((await create(s.url)).status, 429, 'quota of 2 applies across the restart');
+  } finally {
+    s.child.kill();
+    await new Promise((r) => s.child.once('exit', r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('API: switched off (404 everywhere) when API_KEYS is not set', () => {

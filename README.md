@@ -40,6 +40,7 @@ Other protections:
 
 - **Create-only API** (`POST /api/v1/secrets`), off unless the operator issues keys. Callers encrypt on their own machine, so the server still receives only ciphertext. Reference: [docs/api.md](docs/api.md), specification: [docs/openapi.yaml](docs/openapi.yaml).
 - **API keys** are created offline with `admin/flicker-keys.js`, which keeps them in an encrypted vault on the administrator's computer. The server gets only fingerprints, via `API_KEYS`. Keys can expire and be revoked.
+- **Plans for selling access**: each key can be on a plan with its own rate limit and monthly quota of links. The server counts links created per key per month (`USAGE_FILE`, ids and counts only); customers check theirs with `GET /api/v1/usage` or `flicker usage`; the administrator imports the counts into the offline vault for billing. Guide: [docs/key-management.md](docs/key-management.md).
 - **Command-line tool and MCP server** (`clients/`, run on the user's computer, never deployed): [clients/README.md](clients/README.md). The MCP server offers one tool, `create_secret_link`; there is no tool to reveal links.
 
 ## Repository layout
@@ -47,8 +48,8 @@ Other protections:
 | Path | What it is | Deployed? |
 | --- | --- | --- |
 | `server.js`, `public/` | The web app: server, page, styles, policy pages | Yes |
-| `docs/` | API reference (`api.md`), OpenAPI specification, README images (`images/`) | No |
-| `admin/` | Offline API key tool, run on the administrator's computer | No |
+| `docs/` | API reference (`api.md`), API key administrator guide (`key-management.md`), OpenAPI specification, README images (`images/`) | No |
+| `admin/` | Offline API key, plan and usage tool, run on the administrator's computer | No |
 | `clients/` | Command-line tool and MCP server, run on users' computers | No |
 | `scripts/loadtest.js` | Load and memory test | No |
 | `test/` | Automated tests (`npm test`) | No |
@@ -58,7 +59,7 @@ Other protections:
 
 ## Security testing
 
-`npm test` runs 72 tests (in CI on Linux and on Windows) covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), the footer support link (plain new-tab link, changeable or hidden with `SUPPORT_URL`, invalid values refused, strict CSP unchanged), the page layout and theme switch (every element the script uses is present, no inline scripts, theme choice never stored), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, redirect target pinned by `PUBLIC_HOSTNAME`, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused), and the clients (server error text reduced to short plain text before it can reach an AI model, local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, MCP offers only the create tool).
+`npm test` runs 87 tests (in CI on Linux and on Windows) covering: one-time read (including 20 simultaneous reads), expiry, ID guessing, input validation, reflected XSS, prototype pollution, CSRF, path traversal, HTTP methods, security headers, oversized bodies, rate limiting and spoofing, IPv6 rotation, memory caps, and the policy pages (API usage counts, offline customer records and paid plans described; security headers, no scripts or third-party content, HTML-escaping of operator settings, safe new-window links), the footer support link (plain new-tab link, changeable or hidden with `SUPPORT_URL`, invalid values refused, strict CSP unchanged), the page layout and theme switch (every element the script uses is present, no inline scripts, theme choice never stored), and the bot check (missing, wrong, tampered, foreign-signed, expired, cheaper-algorithm and replayed solutions; rate-limited challenge endpoint), HTTPS enforcement (redirects, redirect target pinned by `PUBLIC_HOSTNAME`, refused HTTP writes, forged scheme, malformed Host), the size limit (largest allowed text encrypts to exactly the 256 KB server cap; one byte more is refused), startup validation of every setting (errors never echo the API_KEYS value), the health check, link lifetimes (offered presets, accepted values, operator maximum), the API (valid, missing, wrong, unknown and expired keys; input validation; per-key rate limit; failed-sign-in lockout; HTTPS only; no CORS; off without keys), plans and usage (plan rate limits replace the default, monthly quota refuses the next link, refused requests not counted, usage endpoint, invalid plan limits and `USAGE_FILE` refused, counts and quotas survive a restart, usage file holds only ids and counts and is owner-only), the offline key tool (owner-only encrypted vault, key shown once, fingerprints only, expiry, revocation, wrong passphrase and tampering refused, hidden passphrase input that echoes nothing on backspace, folder as vault path, plans and plan changes exported to `API_KEYS`, plan in use cannot be removed, key updates, spreadsheet-safe CSV, usage import and report, checked backups, verify, passphrase change), and the clients (server error text reduced to short plain text before it can reach an AI model, local encryption, link decrypts once, no redirects followed, HTTPS required, CLI reads stdin only, CLI usage command, MCP offers only the create tool).
 
 ## Run locally
 
@@ -113,6 +114,8 @@ docker build -t flicker .
 docker run -p 8080:8080 flicker
 ```
 
+If you sell API access, keep the usage counts on a volume: `docker run -p 8080:8080 -v flicker-data:/data -e USAGE_FILE=/data/flicker-usage.json -e API_KEYS=... flicker`.
+
 Works on Azure Container Apps, Render, Railway, Fly.io, Google Cloud Run, etc. Always serve it over **HTTPS** (Web Crypto requires a secure context outside `localhost`).
 
 ## Limitations (by design)
@@ -162,8 +165,9 @@ Every setting is checked at startup. An invalid value stops the app with `Invali
 | `SUPPORT_URL` | `https://buymeacoffee.com/ramuv` | `https://` address, or `none` | Target of the "Buy me a coffee" link in the page footer. Set your own page, or `none` to hide the link |
 | `PUBLIC_HOSTNAME` | (unset) | host name, e.g. `secrets.example.com` | Your public address. When set, HTTP-to-HTTPS redirects always go there instead of to whatever host the request named. Recommended outside Azure (Azure already refuses unknown host names) |
 | `HTTPS_REDIRECT` | on | 1/0, true/false, on/off, yes/no | Set to `0` to stop the app redirecting plain HTTP (only if another layer guarantees HTTPS) |
-| `API_KEYS` | (unset: API off) | `id:fingerprint:expiry` entries from `admin/flicker-keys.js`, comma-separated | Turns on the create-only API for those keys. Contains no usable keys. Replace the whole value after creating or revoking keys |
-| `API_RATE_LIMIT_PER_MIN` | 60 | 1 to 100,000 | API requests per key per minute |
+| `API_KEYS` | (unset: API off) | `id:fingerprint:expiry[:rate:quota]` entries from `admin/flicker-keys.js`, comma-separated | Turns on the create-only API for those keys. Contains no usable keys. Replace the whole value after creating or revoking keys |
+| `API_RATE_LIMIT_PER_MIN` | 60 | 1 to 100,000 | API requests per minute for keys without a plan (keys on a plan use the plan's rate) |
+| `USAGE_FILE` | (unset: counts in memory only) | Absolute path, e.g. `/home/data/flicker-usage.json` | Where the server saves links created per API key per month, so monthly quotas and usage survive restarts. Holds only key ids and counts. Set it before selling keys; on Azure use a path under `/home` |
 | `OPERATOR_NAME` | (placeholder shown) | text | Your organisation name, shown on the policy pages |
 | `CONTACT_EMAIL` | (placeholder shown) | email | Privacy / legal contact shown on the policy pages |
 | `JURISDICTION` | (placeholder shown) | text | Governing law in the Terms of Use, e.g. `England and Wales` |

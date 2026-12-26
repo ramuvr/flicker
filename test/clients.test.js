@@ -136,6 +136,20 @@ test('CLI: refuses a secret on the command line and a bad key, without printing 
   assert.ok(!bad.err.includes('fk_bad'));
 });
 
+test('CLI and library: usage shows links created this month and the key limits', async () => {
+  const { getUsage } = require('../clients/lib/flicker-client.js');
+  const u = await getUsage(loadConfig({ FLICKER_URL: base, FLICKER_API_KEY: API_KEY }));
+  assert.strictEqual(u.month, new Date().toISOString().slice(0, 7));
+  assert.ok(u.linksCreated >= 1, 'earlier tests created links with this key');
+  assert.strictEqual(u.monthlyQuota, null);
+  const r = await cli(['usage'], '');
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.out, /links created \(no monthly quota\); rate limit \d+\/min; key does not expire/);
+  const bad = await cli(['usage'], '', { FLICKER_API_KEY: `fk_0000000000000000_${'A'.repeat(43)}` });
+  assert.strictEqual(bad.code, 1);
+  assert.match(bad.err, /401/);
+});
+
 test('MCP server: offers exactly one tool, create_secret_link, whose link decrypts once', async () => {
   const req = createRequire(path.join(ROOT, 'clients', 'package.json'));
   const { Client } = req('@modelcontextprotocol/sdk/client/index.js');

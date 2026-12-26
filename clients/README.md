@@ -24,6 +24,7 @@ printf '%s' "$DB_PASSWORD" | node clients/cli/flicker.js create --expires 1h
 - Reads the secret from standard input, never from the command line, so it does not land in shell history or the process list. Typed interactively, finish with Ctrl-D.
 - Prints the link on standard output; status messages go to standard error.
 - `--expires`: `5m`, `30m`, `1h`, `4h`, `12h`, `24h` (default), and `3d` or `7d` if the server allows them.
+- `node clients/cli/flicker.js usage` shows this month's links created, the monthly quota left (if your plan has one), your rate limit and when your key expires.
 
 ## MCP server (for AI assistants)
 
