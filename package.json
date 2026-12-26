@@ -1,5 +1,5 @@
 {
-  "name": "onetime-secret",
+  "name": "flicker",
   "version": "1.0.0",
   "description": "One-time, self-destructing, end-to-end encrypted links for sharing sensitive text. No logins, no database.",
   "main": "server.js",
