@@ -16,3 +16,4 @@ Tick each item, or write "n/a" with a reason.
 - [ ] API and clients: `docs/api.md`, `docs/openapi.yaml` and `clients/README.md` still match the code (if the API, key tool, CLI or MCP server changed)
 - [ ] `DEPLOYMENT-CHECKLIST.md`: anything that needs a person, Azure or the live site
 - [ ] Solution design document (kept outside the repo): requirements, data inventory, API endpoints, security controls, configuration, tests, design decisions, change log row
+- [ ] Private design repository (kept outside this repo): architecture page and diagram for each part that changed, solution design copy, "Current state" in its README
