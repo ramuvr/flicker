@@ -13,55 +13,55 @@
     <h1>Privacy Policy</h1>
     <p class="muted">Effective date: {{EFFECTIVE_DATE}}</p>
 
-    <h2>1. Who we are</h2>
+    <h2>1. Operator</h2>
     <p>This service ("Flicker", "the service") is operated by {{OPERATOR_NAME}} ("we", "us"). Contact: {{CONTACT}}.</p>
 
     <h2>2. Summary</h2>
     <ul>
-      <li>We cannot read what you share. Your text is encrypted in your browser before it is sent, and the key never reaches our server.</li>
-      <li>There are no accounts, logins, cookies, analytics, advertising or third-party scripts.</li>
-      <li>The encrypted text is kept in server memory only, never written to disk, and is deleted the first time the link is opened or when it expires, whichever comes first. The sender chooses the lifetime, from {{TTL_RANGE}} ({{TTL_DEFAULT}} by default).</li>
-      <li>Your IP address is used briefly, in memory, to stop abuse, and is discarded within about two minutes.</li>
-      <li>A bot check runs in your browser when you create a secret. It is a short calculation, not a puzzle, and it collects no personal data.</li>
+      <li>We cannot read the text that you share. It is encrypted in your browser before it is sent, and the decryption key never reaches our server.</li>
+      <li>The service uses no accounts, logins, cookies, analytics, advertising or third-party scripts.</li>
+      <li>The encrypted text is held only in the memory of the server and is never written to disk. It is deleted when the secret is first viewed or when it expires, whichever comes first. The sender chooses the lifetime, from {{TTL_RANGE}} ({{TTL_DEFAULT}} by default).</li>
+      <li>Your IP address is used in memory for a short time to prevent abuse and is deleted within about two minutes.</li>
+      <li>When you create a secret, your browser carries out a short calculation that prevents automated misuse. This bot check requires no action from you and collects no personal data.</li>
     </ul>
 
     <h2>3. How the service works</h2>
-    <p>When you create a secret, your browser generates a random 256-bit key and encrypts your text with AES-256-GCM. Only the encrypted result is uploaded. The key is placed in the part of the link after the <code>#</code> symbol, which browsers do not send to web servers. When the recipient opens the link and selects <strong>Reveal</strong>, the server hands over the encrypted text and deletes it in the same step, and the recipient's browser decrypts it.</p>
+    <p>When you create a secret, your browser generates a random 256-bit key and encrypts your text with AES-256-GCM. Only the encrypted text is sent to the server. The key is placed in the part of the link after the <code>#</code> character, which browsers do not send to web servers. When the recipient opens the link and selects <strong>Reveal secret</strong>, the server deletes the encrypted text and returns it in the same step. The recipient's browser then decrypts it.</p>
 
-    <h2>4. Information we process</h2>
-    <p>Full details, including how long each item is kept, are in the <a href="/data-collection" target="_blank" rel="noopener noreferrer">Data Collection Policy</a>. In short:</p>
+    <h2>4. Information that we process</h2>
+    <p>The <a href="/data-collection" target="_blank" rel="noopener noreferrer">Data Collection Policy</a> contains complete details, including the time for which each item is kept. In summary, we process the following information:</p>
     <ul>
-      <li><strong>Encrypted secret, random link ID and expiry time:</strong> needed to provide the service. We cannot decrypt the secret.</li>
-      <li><strong>IP address (IPv6: network prefix) and a request count:</strong> used only for rate limiting to protect the service from abuse.</li>
-      <li><strong>API use (only if we issued you an API key):</strong> the key's ID and a request count, kept in memory for about two minutes to apply rate limits, and a count of failed sign-ins per IP address to stop key guessing. The server also keeps the number of links created with each key per calendar month (key ID and count only), for the current month and the 12 before it, to apply plan limits and for billing. If you buy API access, we keep your name or company, order reference, plan and key dates in offline, encrypted records that never go to the web server. API clients and our MCP server encrypt on your own device, so the server still receives only ciphertext.</li>
-      <li><strong>API key requests (only if you send one):</strong> if you ask us for an API key, using the request page or by writing to us, we receive by email what you put in it, typically your name, email address, organisation, the plan and term you want, expected volume and what you will use it for. The request page itself sends and stores nothing; it opens a ready-made email in your own email app. We use these details only to reply and, if you go ahead, to provide and bill the key, and delete them when no longer needed for that or for our legal and accounting obligations.</li>
-      <li><strong>Bot check result:</strong> when you create a secret, your browser solves a small proof-of-work challenge (using the open-source ALTCHA software, run on our own server). We keep only the random ID of the solved challenge, for up to {{CHALLENGE_LIFETIME}}, so it cannot be reused. The check does not track mouse movements or keystrokes, set cookies or contact any third party.</li>
+      <li><strong>Encrypted text, random link ID and expiry time:</strong> These items are necessary to provide the service. We cannot decrypt the text.</li>
+      <li><strong>IP address and number of requests:</strong> These items are used only to limit the rate of requests and so to protect the service from abuse. For IPv6 addresses, only the network prefix is used.</li>
+      <li><strong>API use (only if we have issued an API key to you):</strong> The server keeps the ID of the key and the number of requests in memory for about two minutes to apply rate limits. It also counts failed sign-ins for each IP address to prevent attempts to guess keys. In addition, it keeps the number of links created with each key per calendar month, for the current month and the 12 months before it, to apply the limits of plans and for billing. This record contains only the ID of the key and the number. If you purchase access to the API, we keep your name or company, order reference, plan and the dates of the key in offline, encrypted records that are never transferred to the web server. API clients and our MCP server encrypt the text on your own device, so that the server receives only encrypted text.</li>
+      <li><strong>API key requests (only if you send one):</strong> If you ask us for an API key, by means of the request page or by writing to us, we receive the information that you provide by email. This is typically your name, email address, organisation, the plan and period that you require, the expected volume and the intended use. The request page stores nothing and sends nothing to the server. It opens a prepared email in your own email application. We use the information only to reply and, if you proceed, to provide the key and to bill you for it. We delete it when it is no longer needed for these purposes or for our legal and accounting obligations.</li>
+      <li><strong>Result of the bot check:</strong> When you create a secret, your browser solves a small proof-of-work challenge. The open-source software for this purpose, ALTCHA, is served from our own server. We keep only the random ID of the solved challenge, for up to {{CHALLENGE_LIFETIME}}, so that it cannot be used again. The check does not record mouse movements or keystrokes, set cookies or contact any third party.</li>
     </ul>
-    <p>Apart from what you choose to send us by email, we do not collect names, email addresses, phone numbers, device fingerprints, location or browsing history, and we do not use cookies or browser storage.</p>
+    <p>Apart from the information that you choose to send to us by email, we do not collect names, email addresses, telephone numbers, device fingerprints, location data or browsing history. We do not use cookies or browser storage.</p>
 
-    <h2>5. Why we process it (legal basis)</h2>
-    <p>Where data protection law such as the UK or EU GDPR applies: storing the encrypted secret is necessary to provide the service you asked for; processing IP addresses for rate limiting and running the bot check are based on our legitimate interest in keeping the service secure and available.</p>
+    <h2>5. Legal basis</h2>
+    <p>If data protection law such as the GDPR of the United Kingdom or the European Union applies, the legal bases are as follows. The storage of the encrypted text is necessary to provide the service that you have requested. The processing of IP addresses to limit the rate of requests, and the bot check, are based on our legitimate interest in keeping the service secure and available.</p>
 
     <h2>6. Hosting provider</h2>
-    <p>The service is hosted on {{HOSTING}}. Like any website, the hosting provider's network handles connection information (such as IP addresses) to deliver traffic and protect its infrastructure, under its own privacy terms. We do not enable request logging in the application. If platform-level access logs are enabled for operational or security reasons, they may record IP address, time, requested path (which includes the link ID but never the decryption key) and browser user agent, and are kept for no longer than {{LOG_RETENTION}}.</p>
+    <p>The service is hosted on {{HOSTING}}. As with any website, the network of the hosting provider processes connection information, such as IP addresses, to deliver traffic and to protect its infrastructure. The provider's own privacy terms apply to this processing. We do not enable request logging in the application. If access logs of the hosting platform are enabled for operational or security reasons, they may record the IP address, the time, the requested path and the browser user agent. The path includes the link ID but never the decryption key. These logs are kept for no longer than {{LOG_RETENTION}}.</p>
 
-    <h2>6a. Links to other websites</h2>
-    <p>The page may show a link to another website, such as a "Buy me a coffee" donation page. It is an ordinary link: nothing is loaded from that site, and nothing is sent to it, unless you select it. Your browser is told not to send the address of our page with it. Once you are on that site, its own privacy policy applies, not this one.</p>
+    <h2>7. Links to other websites</h2>
+    <p>The page may contain a link to another website, such as a "Buy me a coffee" donation page. Nothing is loaded from that website, and nothing is sent to it, unless you select the link. Your browser is instructed not to send the address of our page with the request. When you visit that website, its own privacy policy applies, and not this one.</p>
 
-    <h2>7. Sharing and sale of data</h2>
-    <p>We do not sell, rent or share personal data, and we do not use it for advertising or profiling. We may disclose information only if required by law. Because we cannot decrypt secrets, we are unable to provide their contents to anyone, including authorities.</p>
+    <h2>8. Sharing and sale of data</h2>
+    <p>We do not sell, rent or share personal data, and we do not use it for advertising or profiling. We may disclose information only if the law requires it. Because we cannot decrypt secrets, we are unable to provide their contents to anyone, including public authorities.</p>
 
-    <h2>8. Your rights</h2>
-    <p>Depending on where you live, you may have rights to access, correct, delete or object to the processing of your personal data, and to complain to your data protection authority. Because we keep no accounts and discard IP addresses within minutes, we normally hold nothing that can be linked to you. To delete a secret you created before it is viewed, open the link yourself and select Reveal. For any request, contact {{CONTACT}}.</p>
+    <h2>9. Your rights</h2>
+    <p>Depending on where you live, you may have the right to access, correct or delete your personal data, to object to its processing, and to complain to your data protection authority. Because we keep no accounts and delete IP addresses within minutes, we normally hold no information that can be linked to you. To delete a secret that you created before it is viewed, open the link yourself and select <strong>Reveal secret</strong>. For any request, contact {{CONTACT}}.</p>
 
-    <h2>9. Security</h2>
-    <p>Measures include end-to-end encryption in the browser, HTTPS only, strict browser security headers, no third-party code, deletion on first read, automatic expiry, rate limiting and a proof-of-work bot check on secret creation. No system is perfectly secure; anyone who obtains the full link before the intended recipient can view the secret.</p>
+    <h2>10. Security</h2>
+    <p>The security measures include end-to-end encryption in the browser, the exclusive use of HTTPS, strict security headers, the absence of third-party code, deletion at the first viewing, automatic expiry, limits on the rate of requests, and a proof-of-work bot check for the creation of secrets. No system is completely secure. Anyone who obtains the complete link before the intended recipient can view the secret.</p>
 
-    <h2>10. Children</h2>
-    <p>The service is not directed at children under 13, or a higher age where local law requires.</p>
+    <h2>11. Children</h2>
+    <p>The service is not directed at children under 13, or under a higher age if local law requires.</p>
 
-    <h2>11. Changes</h2>
-    <p>We may update this policy. The effective date at the top shows when it last changed.</p>
+    <h2>12. Changes</h2>
+    <p>We may update this policy. The effective date at the beginning of the policy shows when it was last changed.</p>
   </main>
 </body>
 </html>

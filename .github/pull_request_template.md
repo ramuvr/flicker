@@ -1,18 +1,18 @@
-## What changed and why
+## Description and reason
 
 <!-- One or two sentences. -->
 
-## How it was tested
+## Tests
 
-<!-- Unit tests added/changed, browser checks, anything not tested. -->
+<!-- Tests added or changed, checks in the browser, and anything that was not tested. -->
 
-## Documentation checklist
+## Documentation
 
-Tick each item, or write "n/a" with a reason.
+Mark each item that has been checked, or write "not applicable" with the reason.
 
-- [ ] `README.md`: features, security controls, test count, configuration table
-- [ ] Policy pages (`public/legal/`): Privacy Policy and Data Collection Policy still match what the code collects, keeps and for how long; Terms of Use still match what is allowed
-- [ ] `SECURITY.md`: scope and design notes
-- [ ] API and clients: `docs/api.md`, `docs/openapi.yaml`, `docs/key-management.md` (administrator guide) and `clients/README.md` still match the code (if the API, key tool, CLI or MCP server changed)
-- [ ] `DEPLOYMENT-CHECKLIST.md`: anything that needs a person, Azure or the live site
-- [ ] Private design repository (kept outside this repo, design documents only): architecture page and diagram for each part that changed; `solution-design.md` (the only copy of the solution design: requirements, data inventory, API endpoints, security controls, configuration, tests, design decisions, change log row); "Current state" in its README
+- [ ] `README.md`: functions, security measures, number of tests, configuration tables
+- [ ] Policy pages (`public/legal/`): the Privacy Policy and the Data Collection Policy describe the data that the application processes and its retention; the Terms of Use describe the permitted use
+- [ ] `SECURITY.md`: scope and notes for reviewers
+- [ ] API, key tool and clients: `docs/api.md`, `docs/openapi.yaml`, `docs/key-management.md` and `clients/README.md`
+- [ ] `DEPLOYMENT-CHECKLIST.md`: steps that require an Azure account or the live site
+- [ ] Design documentation (separate private repository): `solution-design.md`, and the architecture page and diagram of each component that has changed
