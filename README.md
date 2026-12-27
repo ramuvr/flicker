@@ -34,7 +34,8 @@ Other protections:
 - Abuse limits: ~190 KB per secret, 100 MB total in memory, 10,000 items, 30 requests/min per client (IPv6 grouped per /64), 10s header / 30s request timeouts.
 - Rate limiting reads only the proxy-appended end of `X-Forwarded-For`, so clients cannot spoof their address.
 - Bot protection on secret creation: ALTCHA proof-of-work (self-hosted, no third party, no cookies, interaction tracking off). Each solved challenge works once and expires after 10 minutes by default (`ALTCHA_TTL_SECONDS`); the policy pages show the configured value.
-- Supply chain: only `altcha` and `altcha-lib` (exact versions, lockfile, `npm audit` in CI); GitHub Actions pinned to commit SHAs and the Docker base image pinned to a digest; Dependabot proposes updates. Node.js major versions are changed deliberately and only to long-term-support releases (Dependabot does not propose them); runtime is Node 26 (active long-term support, security fixes until April 2029) everywhere: App Service, CI and the Docker image. Dependabot waits 7 days before proposing a new release, so a hijacked package version is usually caught and pulled before it reaches this project; security fixes are not delayed.
+- Supply chain: only `altcha` and `altcha-lib` (exact versions, lockfile, `npm audit` in CI); GitHub Actions pinned to commit SHAs and Docker images pinned to digests; Dependabot proposes updates. Node.js major versions are changed deliberately and only to long-term-support releases (Dependabot does not propose them); runtime is Node 26 (active long-term support, security fixes until April 2029) everywhere: App Service, CI and the Docker image. Dependabot waits 7 days before proposing a new release, so a hijacked package version is usually caught and pulled before it reaches this project; security fixes are not delayed.
+- Every pull request is checked by the automated tests, CodeQL and Semgrep: see [Security testing](#security-testing).
 
 ## API, command-line tool and MCP server
 
@@ -64,7 +65,7 @@ The page is served by the app itself, so it shows only while the app is running:
 | `clients/` | Command-line tool and MCP server, run on users' computers | No |
 | `scripts/loadtest.js` | Load and memory test | No |
 | `test/` | Automated tests (`npm test`) | No |
-| `.github/` | CI/CD workflow, Dependabot, pull request template | No |
+| `.github/` | Test and deploy workflow, Semgrep security scan, Dependabot, pull request template | No |
 | `Dockerfile` | Container image for hosts other than Azure (copies only `server.js` and `public/`) | Image only |
 | `DEPLOYMENT-CHECKLIST.md`, `SECURITY.md` | Launch steps; vulnerability reporting | No |
 
@@ -102,6 +103,53 @@ npm test
 | API access page | Off by default; only public plans, HTML-escaped; the form builds an email and sends nothing to the server; strict CSP |
 | Offline key tool | Owner-only encrypted vault; key shown once; fingerprints only; expiry and revocation; wrong passphrase and tampering refused; hidden passphrase input (nothing echoed, even on backspace); folder as vault path; plans and plan changes exported to `API_KEYS` and to the keys file (active keys and public plans only, no customer details); plan in use cannot be removed; key updates; spreadsheet-safe CSV; usage import and report; checked backups; verify; passphrase change; maintenance commands (expected end required, end after start) |
 | Command-line tool and MCP server | Local encryption; link decrypts once; HTTPS required; no redirects followed; server error text reduced to short plain text before it can reach an AI model; CLI reads the secret from stdin only; CLI usage command; MCP offers only the create tool |
+
+**Automatic checks on GitHub**
+
+| Check | What it looks for | When it runs |
+| --- | --- | --- |
+| Tests | The 94 tests above, on Linux and on Windows | Every pull request, every change to `main` |
+| `npm audit` | Packages with known high or critical vulnerabilities | With the Linux tests |
+| [CodeQL](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-code-scanning) | Unsafe code in the JavaScript and the workflows; follows data from file to file | Every pull request, every change to `main`, weekly |
+| [Semgrep](https://github.com/semgrep/semgrep) (open source edition) | Unsafe patterns in the JavaScript, web pages, Dockerfiles and workflows | Every pull request, every Monday |
+| Secret scanning | Keys and tokens in formats GitHub recognises; a push that contains one is blocked | Every push |
+| Dependabot | New versions of packages, actions and Docker images | Weekly (Semgrep image: monthly) |
+
+The `test` check must pass before a merge. The others show on the pull request but do not block it: Semgrep, for example, uses its newest rules in every scan, so a new rule can raise a false alarm on code that has not changed.
+
+**Run the Semgrep scan yourself**
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/) installed and running. In the repository folder, run the same two commands as GitHub (they work in Windows PowerShell and in Mac and Linux terminals):
+
+```bash
+docker build --tag flicker-semgrep .github/semgrep
+docker run --rm --volume "${PWD}:/src:ro" flicker-semgrep
+```
+
+The first run downloads about 430 MB. A clean scan ends with this result (the number of rules changes as Semgrep publishes new ones):
+
+```text
+Ran 270 rules on 35 files: 0 findings.
+```
+
+Below it, Semgrep suggests `semgrep login`; you do not need an account. The code stays on the computer that runs the scan: Semgrep only downloads its rules from semgrep.dev, and usage reporting is switched off. It reads every file in Git except `test/`, which it skips by default.
+
+**If the Semgrep check fails**
+
+1. On the pull request, open the failed **Semgrep** check and read the log.
+   - A finding names the file, the line, the rule and the reason.
+   - `Syntax error at line public/app.js:12` means that Semgrep could not read that file, so the file is not fully checked.
+2. If the finding is real, fix the code and run the scan again.
+3. If it is a false alarm, write the reason and the rule's full name in a comment directly above the line. Example from `server.js`:
+
+   ```js
+   // Plain HTTP on purpose: Azure App Service (or the proxy in front) handles HTTPS, and
+   // enforceHttps() redirects or refuses requests that reached it over plain HTTP.
+   // nosemgrep: problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server
+   const server = http.createServer((req, res) => {
+   ```
+
+GitHub pauses the Monday scan after 60 days without activity in the repository. To turn it back on: **Actions** > **Semgrep** > **Enable workflow**.
 
 ## Run locally
 

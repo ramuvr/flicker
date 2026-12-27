@@ -870,6 +870,9 @@ async function handle(req, res) {
   return send(res, 404, { error: 'Not found' });
 }
 
+// Plain HTTP on purpose: Azure App Service (or the proxy in front) handles HTTPS, and
+// enforceHttps() redirects or refuses requests that reached it over plain HTTP.
+// nosemgrep: problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
     if (res.headersSent) return;

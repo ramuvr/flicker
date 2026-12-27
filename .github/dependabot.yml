@@ -20,6 +20,12 @@ updates:
       # Digest and minor/patch updates within the current major still arrive.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker
+    directory: /.github/semgrep
+    schedule:
+      interval: monthly # Semgrep releases weekly; it only runs in CI, so monthly is enough
+    cooldown:
+      default-days: 7 # wait a week before proposing a new release (security fixes are not delayed)
   - package-ecosystem: npm
     directory: /
     schedule:
