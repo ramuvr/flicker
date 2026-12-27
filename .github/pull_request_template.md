@@ -15,5 +15,4 @@ Tick each item, or write "n/a" with a reason.
 - [ ] `SECURITY.md`: scope and design notes
 - [ ] API and clients: `docs/api.md`, `docs/openapi.yaml`, `docs/key-management.md` (administrator guide) and `clients/README.md` still match the code (if the API, key tool, CLI or MCP server changed)
 - [ ] `DEPLOYMENT-CHECKLIST.md`: anything that needs a person, Azure or the live site
-- [ ] Solution design document (kept outside the repo): requirements, data inventory, API endpoints, security controls, configuration, tests, design decisions, change log row
-- [ ] Private design repository (kept outside this repo): architecture page and diagram for each part that changed, solution design copy, "Current state" in its README
+- [ ] Private design repository (kept outside this repo, design documents only): architecture page and diagram for each part that changed; `solution-design.md` (the only copy of the solution design: requirements, data inventory, API endpoints, security controls, configuration, tests, design decisions, change log row); "Current state" in its README
