@@ -170,6 +170,34 @@ test('update moves a key between plans, renews or removes expiry, and edits labe
   assert.match(show, /basic \(40\/min, 2000 links\/month\)/);
 });
 
+test('after create, plan set, update and revoke, the displayed command writes a keys file with the change', () => {
+  const folder = path.join(dir, 'vault folder'); // the space checks the quotation marks
+  fs.mkdirSync(folder);
+  const env = { ...process.env, FLICKER_VAULT_PASSPHRASE: PASS };
+  const tool = (...args) => {
+    const r = spawnSync(process.execPath, [TOOL, ...args, '--vault', folder], { env, encoding: 'utf8', timeout: 30000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  // Runs the command in a shell, as an administrator would, and returns the entries of the file.
+  const follow = (out) => {
+    const command = out.match(/^ +(node admin\/flicker-keys\.js export .*)$/m)?.[1];
+    assert.ok(command, `no command for the keys file in this output:\n${out}`);
+    assert.ok(out.indexOf(command) < out.indexOf('API_KEYS'), 'the keys file comes before the API_KEYS setting');
+    const r = spawnSync(command, { shell: true, cwd: path.join(__dirname, '..'), env, encoding: 'utf8', timeout: 30000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(fs.readFileSync(path.join(folder, 'flicker-keys.json'), 'utf8')).keys;
+  };
+  tool('init');
+  tool('plan', 'set', 'basic', '--rate', '30', '--quota', '1000');
+  const created = tool('create', '--label', 'Acme Pty Ltd', '--plan', 'basic');
+  const id = keyIn(created)[1];
+  assert.match(follow(created).join(), new RegExp(`^${id}:[0-9a-f]{64}:0:30:1000$`));
+  assert.match(follow(tool('plan', 'set', 'basic', '--rate', '40', '--quota', '2000')).join(), new RegExp(`^${id}:[0-9a-f]{64}:0:40:2000$`));
+  assert.match(follow(tool('update', id, '--plan', 'none')).join(), new RegExp(`^${id}:[0-9a-f]{64}:0$`));
+  assert.deepStrictEqual(follow(tool('revoke', id)), []);
+});
+
 test('list --csv is spreadsheet-safe', () => {
   assert.strictEqual(run(['create', '--label', '=HYPERLINK("http://evil")', '--ref', 'a,b']).status, 0);
   const csv = run(['list', '--csv']).stdout.trim().split('\n');

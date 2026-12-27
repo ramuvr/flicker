@@ -7,14 +7,14 @@
 // passphrase with scrypt). For each key the vault keeps its id, label, optional customer
 // reference, plan, dates and a SHA-256 fingerprint of its secret; the secret itself is shown
 // once, at creation, and stored nowhere. The web server receives only fingerprints and plan
-// limits, via the API_KEYS setting that this tool prints.
+// limits, in the keys file (KEYS_FILE) that this tool writes or in the setting API_KEYS.
 //
 //   node admin/flicker-keys.js init
 //   node admin/flicker-keys.js plan set NAME --rate N --quota N [--note TEXT]
 //   node admin/flicker-keys.js plan list | plan remove NAME
 //   node admin/flicker-keys.js create --label TEXT [--plan NAME] [--ref TEXT] [--expires YYYY-MM-DD]
 //   node admin/flicker-keys.js update ID [--plan NAME|none] [--expires YYYY-MM-DD|never] [--label TEXT] [--ref TEXT]
-//   node admin/flicker-keys.js list [--csv] | show ID | revoke ID | export
+//   node admin/flicker-keys.js list [--csv] | show ID | revoke ID | export [--file PATH]
 //   node admin/flicker-keys.js usage import FILE | usage report [--month YYYY-MM] [--csv]
 //   node admin/flicker-keys.js backup --to FOLDER | verify | passphrase
 //
@@ -218,9 +218,14 @@ function writeJsonAtomic(target, obj) {
 const uploadHint = (local, remote) =>
   `Upload it (no restart; the server applies it within CONTROL_FILE_CHECK_SECONDS, default 15 s):\n  az webapp deploy --resource-group <group> --name <app> --type static --clean false --restart false --src-path "${local}" --target-path ${remote}`;
 
-function printExport(vault) {
+// Displays both ways to supply the keys to the server: the keys file, which needs no restart,
+// and the value for API_KEYS. A server on which both are set does not start.
+function printExport(vault, file, args) {
+  const target = path.join(path.dirname(file), 'flicker-keys.json');
   const value = apiKeysValue(vault);
-  console.log('\nServer setting API_KEYS (replace the whole value; contains no usable keys):');
+  console.log('\nChanges take effect when the server receives a new keys file. Write the file, and then copy it to the server:');
+  console.log(`  node admin/flicker-keys.js export --file "${target}"${args.vault ? ` --vault "${file}"` : ''}`);
+  console.log('\nIf the server uses the setting API_KEYS instead of a keys file, replace the whole value (contains no usable keys):');
   console.log(value || '(empty: no active keys, the API will be switched off)');
 }
 
@@ -314,7 +319,8 @@ const USAGE = `Usage: node admin/flicker-keys.js <command> [--vault FILE|FOLDER]
                                          issue a key (shown once)
   update ID [--plan NAME|none] [--expires YYYY-MM-DD|never] [--label TEXT] [--ref TEXT]
   list [--csv] | show ID | revoke ID
-  export [--file PATH]                   print API_KEYS, or write the keys file for KEYS_FILE (applied without a restart)
+  export [--file PATH]                   write the keys file for KEYS_FILE (applied without a restart); without --file,
+                                         print the value for API_KEYS
   usage import FILE                      import the usage file downloaded from the server
   usage report [--month YYYY-MM] [--csv] links created per key against its plan
   backup --to FOLDER                     write a dated copy of the vault and check it opens
@@ -418,7 +424,7 @@ async function main() {
       writeVault(file, vault, passphrase);
       const users = vault.keys.filter((k) => k.plan === name && isActive(k)).length;
       console.log(`${existing ? 'Updated' : 'Added'} plan "${name}": ${ratePerMinute} requests per minute, ${quotaText(monthlyQuota)} links per month. Active keys on it: ${users}.`);
-      if (existing && users) printExport(vault);
+      if (existing && users) printExport(vault, file, args);
       return;
     }
     if (sub === 'list') {
@@ -460,7 +466,7 @@ async function main() {
     console.log(`New API key for "${label}" (id ${id}${plan ? `, plan ${plan}` : ''}${expiresAt ? `, expires ${expiresAt.slice(0, 10)}` : ', no expiry'}):\n`);
     console.log(`  fk_${id}_${secret}\n`);
     console.log('Give it to its user through a secure channel. It is shown only this once and is not stored anywhere.');
-    printExport(vault);
+    printExport(vault, file, args);
     return;
   }
 
@@ -475,8 +481,8 @@ async function main() {
     if (args.ref !== undefined) r.ref = text(args.ref, '--ref', 100);
     r.updatedAt = new Date().toISOString();
     writeVault(file, vault, passphrase);
-    console.log(`Updated ${r.id} ("${r.label}"): plan ${r.plan || 'none (server defaults)'}, expires ${r.expiresAt ? r.expiresAt.slice(0, 10) : 'never'}. The change applies once the server's API_KEYS setting is updated.`);
-    printExport(vault);
+    console.log(`Updated ${r.id} ("${r.label}"): plan ${r.plan || 'none (server defaults)'}, expires ${r.expiresAt ? r.expiresAt.slice(0, 10) : 'never'}.`);
+    printExport(vault, file, args);
     return;
   }
 
@@ -511,8 +517,8 @@ async function main() {
     if (r.revokedAt) fail(`Key ${r.id} is already revoked`);
     r.revokedAt = new Date().toISOString();
     writeVault(file, vault, passphrase);
-    console.log(`Revoked ${r.id} ("${r.label}"). It stops working once the server's API_KEYS setting is updated.`);
-    printExport(vault);
+    console.log(`Revoked ${r.id} ("${r.label}"). The server accepts the key until the change takes effect.`);
+    printExport(vault, file, args);
     return;
   }
 
@@ -526,7 +532,7 @@ async function main() {
       console.log(uploadHint(target, '/home/data/flicker-keys.json'));
       return;
     }
-    printExport(vault);
+    printExport(vault, file, args);
     return;
   }
 
