@@ -872,7 +872,7 @@ test('API usage file: counts survive a restart, quotas carry over, and the file 
   const Q = mkKey('e1e2c3d4e5f60718');
   const env = { PATH: process.env.PATH, API_KEYS: `${Q.id}:${sha(Q.secret)}:0:60:2`, USAGE_FILE: file, ALTCHA_HMAC_SECRET: 'x'.repeat(40) };
   const start = async () => {
-    const p = 40000 + Math.floor(Math.random() * 20000);
+    const p = 20000 + Math.floor(Math.random() * 12000); // below the range that systems use for outgoing connections
     const child = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...env, PORT: String(p) } });
     await new Promise((resolve, reject) => {
       child.stdout.on('data', (d) => /Listening/.test(d) && resolve());

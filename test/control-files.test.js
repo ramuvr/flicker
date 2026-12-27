@@ -23,7 +23,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flicker-ctl-'));
 const BASE_ENV = { PATH: process.env.PATH, ALTCHA_HMAC_SECRET: 'x'.repeat(40), CONTROL_FILE_CHECK_SECONDS: '1' };
 
 async function startServer(env) {
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = 20000 + Math.floor(Math.random() * 12000); // below the range that systems use for outgoing connections
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...BASE_ENV, ...env, PORT: String(port) } });
   let output = '';
   child.stdout.on('data', (d) => (output += d));
