@@ -36,9 +36,9 @@ az webapp deploy --resource-group <group> --name <app> --type static --clean fal
   --src-path flicker-keys.json --target-path /home/data/flicker-keys.json
 ```
 
-`--restart false` stops the deployment restarting the app, and `--clean false` leaves the other files in the folder alone. If your Azure CLI refuses the target folder, upload the file with Kudu's file browser instead (App Service > Development Tools > Advanced Tools > Go), into `/home/data`. Delete the local copy after uploading if you like; you can write it again with `export --file` at any time.
+`--restart false` stops the deployment restarting the app, and `--clean false` leaves the other files in the folder alone. If your Azure CLI refuses the target folder (not yet confirmed on a live app), use SSH instead: open the keys file in Notepad and copy all of it; in the portal open App Service > Development Tools > SSH > Go; run `mkdir -p /home/data` and then `cat > /home/data/flicker-keys.json`; paste, press Enter, then Ctrl+D. `cat /home/data/flicker-keys.json` shows what was saved. Delete the local copy after uploading if you like; you can write it again with `export --file` at any time.
 
-The server checks the file's time and size every few seconds. An invalid file (wrong format, a pasted raw key, half-uploaded) is ignored, the previous keys stay in force, and the log says why without showing the content. On containers outside Azure, mount a volume and copy the file into it.
+The server checks the file's time and size every few seconds. An invalid file (wrong format, a pasted raw key, half-uploaded) is ignored, the previous keys stay in force, and the log says why without showing the content. On Docker, mount a host folder at `/data` and copy the file into it (see the README, "Deploy anywhere else").
 
 ## First-time setup
 
@@ -106,7 +106,15 @@ node admin/flicker-keys.js revoke <id>
 
 Then run `export --file` and upload the file: the key stops working within about 15 seconds. (With `API_KEYS`: paste the printed value; the key stops working when the app restarts.) Revoke when a customer stops paying, breaches the terms, or reports the key exposed (issue a replacement with `create`). Revoked keys stay in the vault for your records.
 
-**Emergency without the vault:** download the keys file (Kudu, as for the usage file below), delete the line that starts with the key id, and upload it again; or remove that key's entry from `API_KEYS` in Azure. You can tidy the vault later with `revoke`.
+Revoking the last active key turns the API off, so callers then get `404` instead of `401`.
+
+**Emergency without the vault:** in the Azure portal open App Service > Development Tools > SSH > Go, and run (with the key id to revoke in place of `4f2a9c1e7b3d5a60`):
+
+```bash
+node -e "const f='/home/data/flicker-keys.json',fs=require('fs'),d=JSON.parse(fs.readFileSync(f));d.keys=d.keys.filter(k=>!k.startsWith('4f2a9c1e7b3d5a60:'));fs.writeFileSync(f,JSON.stringify(d,null,1))"
+```
+
+The log stream shows one key fewer within about 15 seconds. (Docker: the same command on the host with the mounted folder's path. With `API_KEYS` instead: remove that key's entry from the setting.) Back at your computer, run `revoke` and export and upload as usual so the vault and server agree.
 
 ## Monthly usage and billing
 
@@ -175,6 +183,10 @@ node admin/flicker-keys.js verify                             # opens the vault 
 - Every change also leaves `keys.vault.bak` (the previous version) next to the vault.
 - Test a restore now and then: `node admin/flicker-keys.js list --vault <backup file>`.
 
+**What not to back up:** the keys file (rebuilt any time with `export --file`) and API keys (never stored; replace a lost one with `create`). The usage file is covered once you import it each month.
+
+**Azure Backup is not needed for keys.** The vault stays on your computer and your drives; the server holds nothing that cannot be rebuilt from it. App Service already backs up `/home` automatically on Basic tier and above (hourly, kept 30 days, stored in the same datacenter), which covers the usage file between monthly downloads. On Docker, include the mounted data folder in the host's normal backup if you want the same.
+
 ## Moving to another computer
 
 Copy `keys.vault` (and optionally your latest backup) to the new computer, install Node.js, get `admin/flicker-keys.js`, set `FLICKER_VAULT` to the new location, and run `verify`. Nothing is tied to the old computer. Delete the vault from a computer you stop using.
@@ -196,6 +208,8 @@ The vault is re-encrypted and the old `.bak` is removed. Older backups still ope
 | Passphrase forgotten | Same as losing the vault: the encryption cannot be bypassed |
 | Key leaked | `revoke` it, upload the new keys file, issue a replacement with `create` |
 | Vault file damaged | `verify` reports it; restore `keys.vault.bak` or a backup |
+| Azure app restored from an Azure backup | The restore puts back the keys file from backup time, which can bring back a key you revoked since: `export --file` and upload straight away |
+| New Azure app or Docker host | Upload the keys file and the last downloaded usage file **before** setting `KEYS_FILE` / `USAGE_FILE` (or before `docker run`): the usage file is read at startup |
 
 ## Command reference
 
