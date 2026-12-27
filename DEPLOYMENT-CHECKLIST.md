@@ -1,105 +1,311 @@
 # Deployment checklist
 
-Everything that needs a person, an Azure account or the live app. Work top to bottom on the first deployment; sections 5 to 8 are worth repeating after significant changes. Tick items as you go.
+This checklist describes the first deployment of Flicker to Azure App Service, from the creation of the Azure resources to the final checks on the live site. Carry out the sections in the order given. Repeat sections 7 to 10 after significant changes.
 
-## 1. Create the Azure resources
+The following are required:
 
-- [ ] App Service plan: **Linux, Basic B1** or above (B1 is 1 core, 1.75 GB RAM per [Microsoft Q&A](https://learn.microsoft.com/answers/a/12329920)). Free F1 idles and restarts, which deletes unread secrets.
-- [ ] Web app runtime: **Node 26** (long-term support). Confirm the exact name with `az webapp list-runtimes --os linux | grep NODE`.
-- [ ] **Exactly 1 instance.** Secrets live in one process's memory; a second instance would not see them.
-- [ ] Settings > Configuration: **Always On: On**, **HTTPS Only: On**, minimum TLS **1.2**.
+- an Azure subscription in which you may create resources and assign roles, for example with the role **Owner**
+- a copy of this repository in your own GitHub account, for example a fork
+- [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 or later, and the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
 
-## 2. App settings (App Service > Settings > Environment variables)
+On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation and have not been tested on a live subscription.
 
-Invalid values now stop the app at startup with a message in the log stream, so a typo shows up immediately rather than as odd behaviour.
+The commands contain the following sample values. Replace them with your own.
 
-- [ ] `OPERATOR_NAME`, `CONTACT_EMAIL`, `JURISDICTION`, `POLICY_EFFECTIVE_DATE`: your details for the policy pages.
-- [ ] `ALTCHA_HMAC_SECRET`: a long random value, e.g. the output of `openssl rand -hex 32`. Optional on one instance; keeps bot checks valid across restarts. Never commit it.
-- [ ] `PUBLIC_HOSTNAME`: your public address, e.g. `secrets.example.com` (once the custom domain is set up). Pins where HTTP is redirected.
-- [ ] `SUPPORT_URL`: your "Buy me a coffee" page (default `https://buymeacoffee.com/ramuv`), or `none` to hide the footer link.
-- [ ] `MAX_SECRET_TTL_HOURS`: longest link lifetime senders can pick (default 24 hours; up to 168 = 7 days).
-- [ ] Leave the other settings at their defaults unless you have a reason (see the README configuration table).
-
-## 2a. API keys (optional; skip to leave the API off)
-
-On **your own computer**, from the repository folder. Full guide: [docs/key-management.md](docs/key-management.md).
-
-- [ ] `node admin/flicker-keys.js init` once. Choose a strong passphrase and store it in your password manager. The vault is created at `~/.flicker/keys.vault` (or set `FLICKER_VAULT` to a file or folder); never inside a repository.
-- [ ] Make the first backup to a separate drive: `node admin/flicker-keys.js backup --to <folder>`, and plan an offsite copy.
-- [ ] If you sell access: define plans (`plan set NAME --rate N --quota N`) and set `USAGE_FILE=/home/data/flicker-usage.json` in the app settings, so monthly counts and quotas survive restarts. Update the Terms of Use with your prices, plan terms and refund policy (operator text; get it reviewed).
-- [ ] `node admin/flicker-keys.js create --label "<customer>" [--ref <order>] [--plan NAME] [--expires YYYY-MM-DD]` for each customer. Hand the printed `fk_...` key over through a secure channel (it is shown only once).
-- [ ] Set `KEYS_FILE=/home/data/flicker-keys.json` in the app settings (once; this restarts the app). Then `node admin/flicker-keys.js export --file flicker-keys.json` and upload it with the `az webapp deploy ... --restart false` command the tool prints (or the SSH method in docs/key-management.md). To change or revoke later: `update <id> ...` or `revoke <id>`, export and upload again; no restart, unread secrets are kept. (Alternative: paste the printed `API_KEYS` value into the app settings; every change then restarts the app.)
-- [ ] Check the log stream shows `KEYS_FILE: loaded N key(s)` within about 15 seconds of an upload. If it says `ignored`, the previous keys are still in force; export and upload again.
-- [ ] Optional API access page: mark the plans to advertise with `plan set NAME ... --public yes`, export and upload the keys file, set `API_ACCESS_PAGE=1` (needs `CONTACT_EMAIL`), then open `/api-access` and check the plans and that "Prepare email" opens your email app addressed to `CONTACT_EMAIL`. Leave it off if you do not offer keys.
-- [ ] Planned maintenance: set `MAINTENANCE_FILE=/home/data/flicker-maintenance.json` once (restart). Before planned work, `node admin/flicker-keys.js maintenance schedule --from ... --until ...` and upload the file (steps: docs/key-management.md, "Planned maintenance"). Check the banner appears on the home page.
-- [ ] Check: `printf test | FLICKER_URL=https://<your-domain> FLICKER_API_KEY=fk_... node clients/cli/flicker.js create --expires 5m` prints a link that opens once in a browser.
-- [ ] Check: `node clients/cli/flicker.js usage` with the same settings shows the key's plan limits; after a few minutes `https://<app>.scm.azurewebsites.net/api/vfs/data/flicker-usage.json` downloads a file with that key id and its count.
-
-## 3. Connect GitHub to Azure
-
-On a public repository anyone can see the workflow file and its run logs. No Azure password is stored, and pull requests from forks get no secrets, so that is not a risk in itself. The settings in 3a are what protect production. Do them first: the last step of 3b turns deployments on.
-
-### 3a. Lock down production
-
-In GitHub, on the repository's **Settings** tab:
-
-- [ ] **Environments** > `production` (not listed: **New environment**, name `production`, **Configure environment**) > **Deployment branches and tags**: choose **Selected branches and tags**, then **Add deployment branch or tag rule** > Ref type **Branch**, name `main` > **Add rule**. Expected: "1 branch and 0 tags allowed". Only `main` can then deploy.
-- [ ] Same page: tick **Required reviewers**, add yourself, leave **Prevent self-review** unticked (ticked, you could not approve your own merges), then **Save protection rules**. Every merge to `main` starts a deploy, documentation-only merges included, and a deploy restarts the app and deletes unread secrets. With a reviewer the deploy waits for you: Actions > the run > **Review deployments** > `production` > **Approve and deploy**. After 30 days without approval it fails.
-- [ ] **Actions** > **General** > **Approval for running fork pull request workflows from contributors**: choose **Require approval for all external contributors**, then **Save**. The other two options stop asking once a person has had one pull request merged.
-- [ ] **Collaborators**: only people you trust with production are listed. Anyone with write access can change the workflow.
-
-### 3b. Connect
-
-- [ ] Create a user-assigned managed identity (or app registration) with a federated credential for `ramuvr/flicker`, entity type **Environment**, name `production`.
-- [ ] Grant it the **Website Contributor** role on the web app only, not on the resource group or subscription.
-- [ ] GitHub > Settings > Secrets and variables > Actions: secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`; variable `AZURE_WEBAPP_NAME`. From now on every merge to `main` starts a deploy.
-
-## 4. First deployment
-
-- [ ] Merge a pull request to `main` (or re-run the latest "Test and deploy" workflow), then approve the deploy if you set a required reviewer (3a).
-- [ ] The run must be green, including **Smoke test the deployed app**. It checks `/healthz`, the home page, the privacy page, the Content-Security-Policy header and a signed bot-check challenge on the deployed URL, retrying for up to 2 minutes while the app starts.
-- [ ] If the smoke test fails: App Service > Log stream. An "Invalid configuration" line names the setting to fix.
-
-## 5. Health check
-
-- [ ] App Service > Monitoring > **Health check** > Enable, path `/healthz`. It returns 200 only when the app can issue a bot-check challenge.
-- Note: enabling or changing it restarts the app (unread secrets are lost). On a single instance it monitors and alerts but cannot route around a failure; after an hour unhealthy the instance is replaced ([Microsoft Learn](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check)).
-- [ ] Optional: from the Health check page select **Metrics** and create an alert rule so you are emailed if it fails.
-
-## 6. Custom domain and certificate
-
-- [ ] Follow "Custom domain (Azure App Service)" in the README (CNAME + `asuid` TXT record, free managed certificate).
-- [ ] The domain shows **Secured** in Custom domains.
-
-## 7. Check the live site by hand
-
-| Check | Expected |
+| Item | Sample value |
 | --- | --- |
-| Create a secret, open the link in another browser, Reveal | Text shown; reopening the link says unavailable |
-| Paste the link into Teams/Slack/Outlook, then open it | Still works once (previews do not burn it) |
-| Visit `http://<your-domain>/` | Redirected to `https://` |
-| Theme button in the top bar | Switches between light and dark; after a reload the page follows the device setting again |
-| Footer links | Each policy opens in a new tab with your details, no "not configured" placeholders |
-| `curl -sI https://<your-domain>/` | `content-security-policy`, `strict-transport-security`, `x-frame-options: DENY`, no `set-cookie` |
-| Wait 10+ minutes on the create page, then create | Works without a "bot check failed" error |
-| Expiry dropdown | 5 minutes to your maximum, 24 hours preselected; a 5-minute link says it expires 5 minutes from now |
-| Paste over 192 KB of text | Clear "too long" message; nothing is cut off silently |
+| Azure region | `australiaeast` |
+| Resource group | `rg-flicker` |
+| App Service plan | `plan-flicker` |
+| Web app | `flicker-prod` |
+| Identity used for the deployment | `id-flicker-deploy` |
+| Address of the site | `https://secrets.example.com` |
 
-## 8. Load and memory test on your plan
+## 1. Azure resources
 
-Locally (2026-10-10, not on Azure): idle 55 MB; 100 MB cap full about 200 MB; peak 235 MB during 100 simultaneous full-size uploads; memory released after secrets were read; exactly 400 full-size secrets accepted before the cap returned 503.
+- [ ] Sign in, and display the name of the current subscription:
 
-To repeat it on B1:
+  ```powershell
+  az login
+  az account show --query name
+  ```
 
-- [ ] Temporarily set `RATE_LIMIT_PER_MIN` to `100000` (from one machine, all requests share one rate limit).
-- [ ] Run from your computer (Node 22+), in the repository folder after `npm ci`:
-  `node scripts/loadtest.js --url https://<your-domain> --secrets 420 --concurrency 10 --read`
-  Each secret needs a solved bot check (about 1 to 2 s of CPU per secret on your computer), so this takes several minutes.
-- [ ] Expected: about 400 `201` then `503` (cap reached), all reads `200`, no `error` entries.
-- [ ] Watch App Service > Monitoring > Metrics > **Memory working set** during the run. Expect a peak well under the plan's memory; investigate if it approaches it.
-- [ ] **Set `RATE_LIMIT_PER_MIN` back** (delete the setting to return to 30). Changing settings restarts the app.
+  If the web app is to be created in another subscription, select that subscription:
 
-## 9. Restart and rollback
+  ```powershell
+  az account set --subscription "<name of the subscription>"
+  ```
 
-- [ ] Restart the app once: links created before the restart now say unavailable. This is expected (memory-only storage).
-- [ ] Rollback plan on B1 (no deployment slots, which need Standard or above): revert the pull request on GitHub, or re-run the last good "Test and deploy" workflow run.
+- [ ] Confirm that the runtime is available. The output must contain `NODE:26`.
+
+  ```powershell
+  az webapp list-runtimes --os linux --runtime node
+  ```
+
+- [ ] Create the resource group, the App Service plan and the web app. The name of the web app must be unique in Azure.
+
+  ```powershell
+  az group create --name rg-flicker --location australiaeast
+  az appservice plan create --name plan-flicker --resource-group rg-flicker --sku B1 --is-linux
+  az webapp create --name flicker-prod --resource-group rg-flicker --plan plan-flicker --runtime "NODE:26"
+  ```
+
+  The Basic plan B1 provides [one core and 1.75 GB of memory](https://learn.microsoft.com/answers/a/12329920). Do not use the Free plan F1. It stops the application when there are no requests, which deletes unread secrets.
+
+- [ ] Switch on **Always On** and **HTTPS Only**, and set the minimum TLS version:
+
+  ```powershell
+  az webapp config set --name flicker-prod --resource-group rg-flicker --always-on true --min-tls-version 1.2
+  az webapp update --name flicker-prod --resource-group rg-flicker --https-only true
+  ```
+
+- [ ] Confirm that the plan has exactly one instance. The output must be `1`.
+
+  ```powershell
+  az appservice plan show --name plan-flicker --resource-group rg-flicker --query sku.capacity
+  ```
+
+  Secrets are held in the memory of one process, and a second instance would not find them. For the same reason, do not configure automatic scaling.
+
+## 2. App settings
+
+The settings can be entered with the following commands or in the Azure portal under **Settings** > **Environment variables**. The Azure CLI displays the value `null` for every setting, although the values are saved. Every change restarts the application.
+
+- [ ] Enter the details for the policy pages:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings "OPERATOR_NAME=Example Pty Ltd" CONTACT_EMAIL=privacy@example.com "JURISDICTION=New South Wales, Australia" "POLICY_EFFECTIVE_DATE=10 January 2027" SUPPORT_URL=none
+  ```
+
+  `SUPPORT_URL` is the address of the "Buy me a coffee" link in the footer. The value `none` removes the link.
+
+- [ ] Generate a random value for the signature of the bot check:
+
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  ```
+
+  The output consists of 64 characters. Enter it as `ALTCHA_HMAC_SECRET`:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings ALTCHA_HMAC_SECRET=PASTE_THE_GENERATED_VALUE_HERE
+  ```
+
+  With a fixed value, a bot check that was started before a restart remains valid. Do not store the value in the repository.
+
+- [ ] If senders are to be able to choose a lifetime of more than 24 hours, set the maximum lifetime in hours. The following command permits up to 7 days:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings MAX_SECRET_TTL_HOURS=168
+  ```
+
+The remaining settings can normally keep their default values. They are described in the [README](README.md#configuration).
+
+## 3. API keys
+
+This section is required only if the API is to be offered. Without API keys, the API is switched off. The complete procedure, with sample values, is given in [the administrator's guide](docs/key-management.md).
+
+- [ ] Create the vault, a plan, the first API key and a backup ([guide, sections 3 and 4](docs/key-management.md#3-preparation-of-the-administrators-computer)).
+- [ ] Copy the keys file to the web app and configure the paths of the data files ([guide, section 5.2](docs/key-management.md#52-azure-app-service)).
+- [ ] If the site is to display a page with the plans that are offered, switch on the API access page:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings API_ACCESS_PAGE=1
+  ```
+
+  The page requires a valid `CONTACT_EMAIL` and displays the plans that are marked as public.
+
+- [ ] If access to the API is sold, add the prices, the terms of the plans and the refund policy to the Terms of Use (`public/legal/terms.html`), and obtain legal advice on the text.
+
+The API keys are verified after the first deployment, in section 6.
+
+## 4. Protection of production in GitHub
+
+In a public repository, everyone can read the workflow and its logs. They contain no credentials, and pull requests from forks receive none. The following settings ensure that only the branch `main` can be deployed and that each deployment requires your approval. Complete this section before section 5, because the last step of section 5 enables the deployment.
+
+Open the repository on GitHub and select **Settings**.
+
+- [ ] Select **Environments** > `production`. If the environment is not listed, select **New environment**, enter the name `production`, and select **Configure environment**.
+- [ ] Under **Deployment branches and tags**, choose **Selected branches and tags**. Select **Add deployment branch or tag rule**, choose the ref type **Branch**, enter the name `main`, and select **Add rule**. The page then displays "1 branch and 0 tags allowed".
+- [ ] On the same page, select **Required reviewers**, add yourself, and select **Save protection rules**. Do not select **Prevent self-review**. With that option, you could not approve your own changes.
+
+  Every change to `main` starts a deployment, including a change that affects only the documentation. Each deployment restarts the application and deletes unread secrets. With a required reviewer, the deployment waits for the approval for up to 30 days. In a private repository, required reviewers are available only with GitHub Enterprise.
+
+- [ ] Select **Actions** > **General**. Under **Approval for running fork pull request workflows from contributors**, choose **Require approval for all external contributors**, and select **Save**. With the other two options, no approval is required from a person who has had a contribution merged.
+- [ ] Select **Collaborators**. The list must contain only persons who are permitted to change production, because every person with write access can change the workflow.
+
+## 5. Connection between GitHub and Azure
+
+The workflow signs in to Azure with a managed identity. No password is stored. Azure accepts the token that GitHub issues for the environment `production` of the repository.
+
+- [ ] Create the identity:
+
+  ```powershell
+  az identity create --name id-flicker-deploy --resource-group rg-flicker
+  ```
+
+  Note the values of `clientId`, `principalId` and `tenantId` in the output.
+
+- [ ] Display the resource ID of the web app:
+
+  ```powershell
+  az webapp show --name flicker-prod --resource-group rg-flicker --query id --output tsv
+  ```
+
+  ```text
+  /subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-flicker/providers/Microsoft.Web/sites/flicker-prod
+  ```
+
+- [ ] Assign the role **Website Contributor** to the identity. Enter the value of `principalId` after `--assignee-object-id` and the resource ID of the web app after `--scope`. The identity can then change this web app and no other resource.
+
+  ```powershell
+  az role assignment create --role "Website Contributor" --assignee-object-id 22222222-2222-2222-2222-222222222222 --assignee-principal-type ServicePrincipal --scope /subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-flicker/providers/Microsoft.Web/sites/flicker-prod
+  ```
+
+- [ ] Determine the subject, which is the text with which GitHub identifies the deployment in its token. It contains the names and the numeric IDs of the owner and of the repository:
+
+  ```text
+  repo:OWNER@OWNER-ID/REPOSITORY@REPOSITORY-ID:environment:production
+  ```
+
+  To find the IDs, open the address `https://api.github.com/repos/OWNER/REPOSITORY` in a browser. The first field `id` contains the ID of the repository. The field `id` within `owner` contains the ID of the owner. For the repository `ramuvr/flicker`, the subject is as follows:
+
+  ```text
+  repo:ramuvr@27629864/flicker@1412908393:environment:production
+  ```
+
+  GitHub uses this form for repositories that were created, renamed or transferred after 15 July 2026. For older repositories, the subject contains no IDs: `repo:OWNER/REPOSITORY:environment:production`.
+
+- [ ] Create the federated credential with this subject:
+
+  ```powershell
+  az identity federated-credential create --name github-production --identity-name id-flicker-deploy --resource-group rg-flicker --issuer https://token.actions.githubusercontent.com --subject "repo:ramuvr@27629864/flicker@1412908393:environment:production" --audiences api://AzureADTokenExchange
+  ```
+
+- [ ] Display the ID of the subscription:
+
+  ```powershell
+  az account show --query id --output tsv
+  ```
+
+- [ ] On GitHub, select **Settings** > **Secrets and variables** > **Actions**. On the **Secrets** tab, select **New repository secret** and create the following secrets:
+
+  | Name | Value |
+  | --- | --- |
+  | `AZURE_CLIENT_ID` | Value of `clientId` |
+  | `AZURE_TENANT_ID` | Value of `tenantId` |
+  | `AZURE_SUBSCRIPTION_ID` | ID of the subscription |
+
+- [ ] On the **Variables** tab, select **New repository variable** and create the variable `AZURE_WEBAPP_NAME` with the value `flicker-prod`. This variable enables the deployment.
+
+Further information is available from Microsoft ([deployment with GitHub Actions](https://learn.microsoft.com/azure/app-service/deploy-github-actions), [subjects with IDs](https://learn.microsoft.com/entra/workload-id/workload-identities-github-immutable-subjects)) and from GitHub ([OpenID Connect reference](https://docs.github.com/actions/reference/security/oidc)).
+
+## 6. First deployment
+
+- [ ] On GitHub, select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**.
+- [ ] When the tests have finished, open the workflow run and select **Review deployments**, `production` and **Approve and deploy**.
+- [ ] Confirm that the workflow run was successful, including the step **Smoke test the deployed app**. This step checks `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header and a signed bot-check challenge. It repeats unsuccessful requests for up to two minutes while the application starts.
+- [ ] If API keys have been installed, verify one of them ([guide, section 6](docs/key-management.md#6-verification-of-an-api-key)). Until the custom domain has been connected in section 8, use the default host name of the web app, for example `https://flicker-prod.azurewebsites.net`.
+- [ ] If the API access page has been switched on, open it, for example at `https://flicker-prod.azurewebsites.net/api-access`. Check the plans, complete the form, and select **Prepare email**. A message to `CONTACT_EMAIL` must open in your email application.
+
+If the workflow run fails, the following table describes the most likely causes.
+
+| Failure | Cause and correction |
+| --- | --- |
+| The step `azure/login` reports the error `AADSTS700213` | The subject of the federated credential differs from the subject that GitHub presented. The log of the step displays the presented value after the words `subject claim`. Delete the federated credential in the Azure portal, and create it again with this value |
+| The step **Smoke test the deployed app** fails | The application has not started correctly. In the Azure portal, open the web app and select **Monitoring** > **Log stream**. If the log contains the words `Invalid configuration:`, correct the setting that is named after them |
+
+## 7. Health check
+
+- [ ] In the Azure portal, open the web app and select **Monitoring** > **Health check** > **Enable**. Enter the path `/healthz` and select **Save**. The change restarts the application.
+
+  The path returns status 200 only if the application can issue a bot-check challenge. With one instance, the health check is used for monitoring. Azure cannot direct requests to another instance, but it replaces an instance that has been unhealthy for one hour ([Microsoft Learn](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check)).
+
+- [ ] Optional: on the page **Health check**, select **Metrics** and create an alert rule. Azure then sends you a message when the health check fails.
+
+## 8. Custom domain and certificate
+
+- [ ] Connect the domain as described in the README under [Custom domain (Azure App Service)](README.md#custom-domain-azure-app-service). The Azure portal must display the domain as **Secured**.
+- [ ] Enter the host name as the target for the redirect from HTTP to HTTPS:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings PUBLIC_HOSTNAME=secrets.example.com
+  ```
+
+## 9. Checks on the live site
+
+- [ ] Carry out the following checks in a browser:
+
+  | Action | Expected result |
+  | --- | --- |
+  | Create a secret, open the link in another browser, and select **Reveal secret** | The text is displayed. When the link is opened again, the page displays "Secret unavailable" |
+  | Send a link with Microsoft Teams, Slack or Outlook, and then open it | The secret can be viewed. The link preview has not deleted it |
+  | Open `http://secrets.example.com/` | The browser is redirected to `https://secrets.example.com/` |
+  | Select the theme button in the upper bar, and then reload the page | The page changes between the light and the dark theme. After it has been reloaded, it follows the setting of the device again |
+  | Select each policy in the footer | The policy opens in a new tab. It contains your details and no text such as "not configured" |
+  | Open the list **Link expires after** | The list extends from 5 minutes to the maximum that you have set, and 24 hours is selected |
+  | Leave the home page open for more than 10 minutes, enter a text, and select **Create link** | The link is created without an error message |
+  | Copy 200,000 letters to the clipboard with the PowerShell command `"a" * 200000 \| Set-Clipboard`, paste them into the text field, and select **Create link** | The page displays "This text is too long. The limit is about 190 KB." The text field still contains the complete text |
+
+- [ ] Check the security headers. On Linux and macOS, use `curl` instead of `curl.exe`.
+
+  ```powershell
+  curl.exe --head https://secrets.example.com/
+  ```
+
+  The output must contain `content-security-policy`, `strict-transport-security` and `x-frame-options: DENY`. It must not contain `set-cookie`.
+
+## 10. Load and memory test
+
+A test on a local computer in October 2026 gave the following results:
+
+| Condition | Memory |
+| --- | --- |
+| Idle | 55 MB |
+| Full, with 100 MB of ciphertext | About 200 MB |
+| Peak, with 100 simultaneous uploads of the largest size | 235 MB |
+
+The test can be repeated on App Service. It changes the app settings twice, and each change restarts the application. Carry it out before the site is opened to users or during planned maintenance.
+
+- [ ] Raise the rate limit for the duration of the test, because all requests come from one computer:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings RATE_LIMIT_PER_MIN=100000
+  ```
+
+- [ ] Run the test in the folder of the repository:
+
+  ```powershell
+  npm ci
+  node scripts/loadtest.js --url https://secrets.example.com --secrets 420 --concurrency 10 --read
+  ```
+
+  Each secret requires a solved bot check, which takes about 1 to 2 seconds of computing time on your computer. The test therefore takes several minutes.
+
+- [ ] Compare the result with the following output. The server accepts 400 secrets of the largest size and refuses the others with status 503, because the memory for secrets is full. All 400 secrets can be read. The output also states the duration and the latency of the uploads. It must not contain the word `error`.
+
+  ```text
+  Create: {"201":400,"503":20}
+  Read back: {"200":400}
+  ```
+
+- [ ] During the test, observe **Monitoring** > **Metrics** > **Memory working set** in the Azure portal. The highest value must be well below the memory of the plan.
+- [ ] Remove the setting. The default value of 30 requests per minute then applies again.
+
+  ```powershell
+  az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names RATE_LIMIT_PER_MIN
+  ```
+
+## 11. Restart and rollback
+
+- [ ] Create a link, restart the application, and open the link:
+
+  ```powershell
+  az webapp restart --name flicker-prod --resource-group rg-flicker
+  ```
+
+  The page displays "Secret unavailable". This is the expected behaviour, because secrets are held only in memory.
+
+- [ ] Note the procedure for returning to an earlier version. On GitHub, select **Actions** > **Test and deploy**, open the last successful workflow run of the earlier version, and select **Re-run all jobs**. GitHub permits this for 30 days after the first run. As an alternative, revert the pull request that contains the fault, and merge the resulting pull request.
+
+  Deployment slots, which exchange two versions without a new deployment, require the Standard plan or higher.

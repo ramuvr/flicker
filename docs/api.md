@@ -1,192 +1,213 @@
 # API reference
 
-A small, **create-only** API for scripts, the command-line tool and the MCP server. It creates one-time links; it cannot read, list or delete secrets. Recipients open links in a browser, exactly as with links made on the website.
+The Flicker API enables programs to create one-time links. It accepts only text that the caller has already encrypted, and it provides no means of reading, listing or deleting secrets. Recipients open a link in the browser, in the same way as a link that was created on the website.
 
-Formal specification: [openapi.yaml](openapi.yaml) (OpenAPI 3.1).
+The formal specification is [openapi.yaml](openapi.yaml) (OpenAPI 3.1). This document is intended for developers who call the API from their own programs. The [command-line tool, the MCP server and the client library](../clients/README.md) encrypt the text and call the API without further programming.
 
-## Security model
+## Contents
 
-- **Zero knowledge, as on the website.** The caller encrypts the secret before sending it. The server receives only ciphertext and never the decryption key, which travels in the link's `#fragment`. Use the provided [client library, CLI or MCP server](../clients/README.md), which do this for you.
-- **API keys required.** Keys are issued offline by the administrator (see [Issuing and revoking keys](#issuing-and-revoking-keys)). The server stores only a SHA-256 fingerprint of each key and compares in constant time.
-- **HTTPS only.** Plain-HTTP requests are refused (403).
-- **Limits.** Each key has a requests-per-minute limit and, if it is on a plan with a quota, a monthly limit on links created (calendar month, UTC). Keys without a plan get 60 requests per minute (`API_RATE_LIMIT_PER_MIN`) and no monthly limit. 10 failed authentications per minute per client address, then that address gets 429 until the minute is over. Same size cap (256 KB of ciphertext) and lifetimes as the website.
-- **Not callable from web pages.** No CORS headers are sent, so other websites cannot use a visitor's browser to call the API.
-- **Off by default.** With no `API_KEYS` configured, every `/api/v1/*` path answers 404.
+- [Access to the API](#access-to-the-api)
+- [Encryption format](#encryption-format)
+- [Endpoints](#endpoints)
+- [Creating a link with Postman](#creating-a-link-with-postman)
+- [Creating a link with Node.js](#creating-a-link-with-nodejs)
+- [Administration of API keys](#administration-of-api-keys)
 
-## Authentication
+## Access to the API
 
-Send the key as a bearer token:
+### Authentication
 
+Every request requires an API key, which the administrator of the site issues. The API key is sent as a bearer token:
+
+```text
+Authorization: Bearer fk_<16 hexadecimal characters>_<43 characters>
 ```
-Authorization: Bearer fk_<16 hex characters>_<43 characters>
-```
 
-Failures return `401` with `WWW-Authenticate: Bearer` and `{"error": "Invalid or missing API key"}` (or `"API key has expired"`). The response never echoes the key.
+If the API key is missing, unknown or expired, the server returns status 401 with the header `WWW-Authenticate: Bearer` and the message `Invalid or missing API key` or `API key has expired`. The response never contains the API key. The server stores only a SHA-256 fingerprint of each API key and compares fingerprints in constant time.
+
+### General conditions
+
+- Requests must use HTTPS. The server refuses requests over HTTP with status 403.
+- Every API key has a limit on the number of requests per minute. An API key on a plan with a monthly quota also has a limit on the number of links created in each calendar month (UTC). By default, an API key without a plan is limited to 60 requests per minute and has no monthly quota.
+- After 10 failed authentications within one minute, the server refuses all requests from the same client address with status 429 until the minute has passed.
+- The maximum size and the available lifetimes are the same as on the website.
+- The server sends no CORS headers. Web pages on other sites therefore cannot call the API from a visitor's browser.
+- If no API key is configured on the server, the API is disabled, and every address under `/api/v1/` returns status 404.
 
 ## Encryption format
 
-Must match the browser exactly, or recipients cannot open the link:
+The text must be encrypted in the format that the web page uses. Otherwise, the recipient cannot open the link.
 
-1. Generate a random 32-byte key and a random 12-byte IV.
-2. Encrypt the UTF-8 text with AES-256-GCM (16-byte tag, appended by Web Crypto and Node's `subtle.encrypt`).
-3. `data` = base64url (no padding) of `IV || ciphertext+tag`.
-4. Link = `<site>/s/<id>#<base64url(key)>`.
+1. Generate a random decryption key of 32 bytes and a random initialisation vector (IV) of 12 bytes.
+2. Encode the text in UTF-8 and encrypt it with AES-256-GCM and an authentication tag of 16 bytes.
+3. Concatenate the IV, the ciphertext and the authentication tag. Encode the result in base64url without padding. This is the value of the field `data`.
+4. Send `data` to the server. Then form the link from the address of the site, the path returned by the server, the character `#`, and the decryption key in base64url without padding.
 
-Plaintext limit: 196,580 bytes (so `data` is at most 262,144 characters).
+The text can contain up to 196,580 bytes. The field `data` then contains the maximum of 262,144 characters.
 
-`data` must be this ciphertext. Plain text, spaces, `+`, `/` or `=` are refused with `400`; the server checks only the format (it cannot decrypt anything), so any well-formed base64url string of the right length is accepted, but only correctly encrypted data can be opened by the recipient. The command-line tool, MCP server and client library do all of this for you.
-
-### Trying the API in Postman (or any HTTP tool)
-
-Postman cannot encrypt, so make the encrypted `data` and its key on your own computer first. Only `data` goes in the request body; the key goes in the link, after `#`, and is never sent to the server.
-
-**Step 1: create a small script (once)**
-
-Save this as `make-secret.js` in any folder (outside the repository is fine):
-
-```js
-const crypto = require('crypto');
-const text = process.argv[2];
-const key = crypto.randomBytes(32);
-const iv = crypto.randomBytes(12);
-const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-const data = Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]);
-console.log('data: ' + data.toString('base64url'));
-console.log('key:  ' + key.toString('base64url'));
-```
-
-**Step 2: encrypt your text**
-
-From that folder, in PowerShell or a terminal (Node.js 22 or later):
-
-```
-node make-secret.js "my test secret"
-```
-
-It prints a matching pair, new every time:
-
-```
-data: bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K
-key:  ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo
-```
-
-**Step 3: send `data` in the raw body**
-
-`POST {{FLICKER_URL}}/api/v1/secrets`, header `Authorization: Bearer {{FLICKER_API_KEY}}`, Body > raw > JSON:
-
-```json
-{ "data": "bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K", "ttl": 3600 }
-```
-
-The response gives the `path`:
-
-```json
-{ "id": "AbC123...", "path": "/s/AbC123...", "expiresAt": 1798301490935 }
-```
-
-**Step 4: build the link**
-
-| Part | Example |
-| --- | --- |
-| Site | `http://localhost:8080` |
-| `path` from the response | `/s/AbC123...` |
-| `#` | `#` |
-| `key` from step 2 | `ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo` |
-
-Result: `http://localhost:8080/s/AbC123...#ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo`
-
-**Step 5: open it**
-
-Open the link in a browser and select **Reveal secret**: it shows `my test secret`. Opening it again says the secret is unavailable.
-
-**Common mistakes**
-
-| Mistake | Result |
-| --- | --- |
-| Putting the key in the request body | Never do this: the key must not reach the server |
-| Using a key with `data` from a different run | The link opens but cannot decrypt |
-| Typing your own `data` | Accepted if well-formed, but the link cannot decrypt (no key matches it) |
-| Plain text, spaces, `+`, `/` or `=` in `data` | `400`: `data` must be base64url ciphertext |
-| Missing `#`, or parts in the wrong order | The secret cannot be decrypted; the order is site, path, `#`, key, with no spaces |
-
-For real use, the command-line tool, MCP server and client library do all of this for you, with a new random key for each secret.
+The decryption key must not be sent to the server. The server cannot decrypt `data` and checks only its form. It refuses plain text, spaces and the characters `+`, `/` and `=` with status 400. A value that is correctly formed but was not encrypted as described is accepted, but the recipient cannot open the link.
 
 ## Endpoints
 
 ### `POST /api/v1/secrets`
 
-Create a one-time secret.
-
-Request (`Content-Type: application/json`):
+Creates a one-time secret. The header `Content-Type: application/json` is required.
 
 ```json
-{ "data": "<base64url ciphertext>", "ttl": 3600 }
+{ "data": "<ciphertext in base64url>", "ttl": 3600 }
 ```
 
-| Field | Type | Rules |
+| Field | Type | Description |
 | --- | --- | --- |
-| `data` | string | base64url, 38 to 262,144 characters |
-| `ttl` | integer | Lifetime in seconds; one of the values from `/api/v1/limits` (by default 300, 1800, 3600, 14400, 43200, 86400) |
+| `data` | String | Ciphertext in base64url, from 38 to 262,144 characters |
+| `ttl` | Integer | Lifetime in seconds. It must be one of the values returned by `GET /api/v1/limits`. By default, these are 300, 1800, 3600, 14400, 43200 and 86400 |
 
-Response `201`:
+Response with status 201:
 
 ```json
 { "id": "TTM1JPEwRrn06RBjG74vjg", "path": "/s/TTM1JPEwRrn06RBjG74vjg", "expiresAt": 1798207212815 }
 ```
 
-`expiresAt` is milliseconds since 1970-01-01 UTC. Build the link as `<site>` + `path` + `#` + key.
+The field `expiresAt` is the expiry time in milliseconds since 1 January 1970 (UTC).
 
-| Status | Meaning |
+| Status | Cause |
 | --- | --- |
-| 400 | Invalid JSON, `data` not valid ciphertext (the message explains the format), or `ttl` not allowed (the message lists allowed values; before planned maintenance, lifetimes that would end after it starts are refused) |
-| 401 | Missing, invalid or expired key |
-| 403 | Request made over plain HTTP |
-| 413 | Body too large |
-| 415 | `Content-Type` is not `application/json` |
-| 429 | Per-key rate limit, monthly quota reached (`Monthly quota for this API key reached; it resets on the 1st of next month (UTC)`), or too many failed authentications from this address |
-| 503 | Server memory cap reached, or planned maintenance (the body has `maintenance: { from, until }` in milliseconds since 1970-01-01 UTC, and `Retry-After` gives the seconds until the expected end) |
+| 400 | The JSON text is invalid, `data` does not have the required form, or `ttl` is not permitted. The message states the permitted values. Before planned maintenance, a lifetime that ends after its start is not permitted |
+| 401 | The API key is missing, unknown or expired |
+| 403 | The request was sent over HTTP |
+| 413 | The request is too large |
+| 415 | The content type is not `application/json` |
+| 429 | The rate limit or the monthly quota of the API key has been reached, or too many authentications from this address have failed |
+| 503 | The memory for secrets is full, or planned maintenance is in progress. During maintenance, the response contains the field `maintenance` with the times `from` and `until` in milliseconds since 1 January 1970 (UTC), and the header `Retry-After` states the number of seconds until the expected end |
+
+Error responses contain a message in the field `error`, for example `{"error": "Invalid or missing API key"}`.
 
 ### `GET /api/v1/limits`
 
-Returns what this server allows, so clients can validate before sending.
+Returns the values that the server permits. A client can use them to check a request before sending it.
 
 ```json
 { "ttls": [300, 1800, 3600, 14400, 43200, 86400], "defaultTtl": 86400, "maxCiphertextChars": 262144, "maxPlaintextBytes": 196580, "maintenance": null }
 ```
 
-When maintenance is planned, `maintenance` is `{ "from": <ms>, "until": <ms> }` and `ttls` lists only lifetimes that end before it starts (empty, with `defaultTtl` `null`, once new links are paused).
+If maintenance is planned, the field `maintenance` has the form `{ "from": 1799571600000, "until": 1799575200000 }`, and `ttls` contains only lifetimes that end before the start. While no new links can be created, `ttls` is empty and `defaultTtl` is `null`.
 
 ### `GET /api/v1/usage`
 
-This key's use in the current calendar month (UTC) and its limits. Counts only links that were created (requests refused for any reason are not counted).
+Returns the use of the API key in the current calendar month (UTC) and its limits. Only links that were created are counted.
 
 ```json
 { "month": "2027-01", "linksCreated": 412, "monthlyQuota": 1000, "remaining": 588, "ratePerMinute": 30, "keyExpiresAt": 1830297599000 }
 ```
 
-`monthlyQuota` and `remaining` are `null` when the key has no monthly limit; `keyExpiresAt` (milliseconds since 1970-01-01 UTC) is `null` when the key does not expire. From a shell: `node clients/cli/flicker.js usage`.
+If the API key has no monthly quota, `monthlyQuota` and `remaining` are `null`. If it does not expire, `keyExpiresAt` is `null`.
 
-## Example (Node.js 22+)
+## Creating a link with Postman
 
-```js
-const { loadConfig, createSecretLink } = require('./clients/lib/flicker-client.js');
-// FLICKER_URL=https://secrets.example.com  FLICKER_API_KEY=fk_...
-const { link, expiresAt } = await createSecretLink('the secret', '1h', loadConfig());
-```
+Postman cannot encrypt the text in the required format. The following procedure uses a short Node.js program on your computer to encrypt the text, and Postman to send it. It can be used with any other HTTP client in the same way. Node.js 22 or later is required.
 
-Or from a shell: `printf '%s' "$SECRET" | node clients/cli/flicker.js create --expires 1h`.
+1. In any folder, create a file with the name `make-secret.js` and the following contents:
 
-## Issuing and revoking keys
+   ```js
+   const crypto = require('crypto');
+   const text = process.argv[2];
+   const key = crypto.randomBytes(32);
+   const iv = crypto.randomBytes(12);
+   const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+   const data = Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]);
+   console.log('data: ' + data.toString('base64url'));
+   console.log('key:  ' + key.toString('base64url'));
+   ```
 
-Keys, plans and usage records are managed offline with `admin/flicker-keys.js` on the **administrator's own computer**, never on the web server. It keeps an encrypted vault file (AES-256-GCM; key derived from your passphrase with scrypt, N=2^17). Each key is shown once, at creation, and stored nowhere.
+2. In a terminal or PowerShell window, open this folder and run the program with the text to be encrypted:
 
-```bash
-node admin/flicker-keys.js init
-node admin/flicker-keys.js plan set starter --rate 30 --quota 1000
-node admin/flicker-keys.js create --label "Acme Pty Ltd" --ref INV-1001 --plan starter --expires 2027-12-31
-node admin/flicker-keys.js revoke <id>
-```
+   ```bash
+   node make-secret.js "my test secret"
+   ```
 
-Apply each change with `export --file` and upload the keys file the server reads (`KEYS_FILE`; no restart), or paste the printed `API_KEYS` value into the server's settings (which restarts App Service). Entries look like `id:fingerprint:expiry` or, for keys on a plan, `id:fingerprint:expiry:ratePerMinute:monthlyQuota`. They cannot be used to call the API.
+   The program displays the value for the field `data` and the corresponding decryption key. Both are different each time the program is run.
 
-Plans, renewals, monthly usage reports, backups, moving the vault to another computer and recovery are covered in the administrator guide: [key-management.md](key-management.md).
+   ```text
+   data: bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K
+   key:  ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo
+   ```
+
+3. In Postman, create a request with the following settings. Replace the address of the site, the API key and the value of `data` with your own.
+
+   | Setting | Value |
+   | --- | --- |
+   | Method and address | `POST http://localhost:8080/api/v1/secrets` |
+   | **Authorization** | **Bearer Token**, with your API key |
+   | **Body** | **raw**, **JSON** |
+
+   ```json
+   { "data": "bDD1M_Uq-G6J9nqNyV8pSPgz_Z3S7JzVWxEKo7ToqVfwlxoTkMilxB0K", "ttl": 3600 }
+   ```
+
+4. Send the request. The response contains the path of the secret:
+
+   ```json
+   { "id": "TTM1JPEwRrn06RBjG74vjg", "path": "/s/TTM1JPEwRrn06RBjG74vjg", "expiresAt": 1798207212815 }
+   ```
+
+5. Form the link from the following parts, without spaces:
+
+   | Part | Sample value |
+   | --- | --- |
+   | Address of the site | `http://localhost:8080` |
+   | `path` from the response | `/s/TTM1JPEwRrn06RBjG74vjg` |
+   | Separator | `#` |
+   | Decryption key from step 2 | `ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo` |
+
+   The result is `http://localhost:8080/s/TTM1JPEwRrn06RBjG74vjg#ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo`.
+
+6. Open the link in a browser and select **Reveal secret**. The page displays `my test secret`. If the link is opened again, the page reports that the secret is not available.
+
+The following errors can occur:
+
+| Symptom | Cause |
+| --- | --- |
+| The request is refused with status 400 | The field `data` contains plain text, spaces or the characters `+`, `/` or `=` |
+| The link opens, but the text cannot be decrypted | The decryption key belongs to a different run of the program, `data` was not produced by the program, or the link was not formed correctly |
+
+The decryption key must not be included in the request.
+
+## Creating a link with Node.js
+
+The client library in this repository encrypts the text, calls the API and returns the link. It requires no further packages.
+
+1. In the folder of the repository, create a file with the name `example.js` and the following contents:
+
+   ```js
+   const { loadConfig, createSecretLink } = require('./clients/lib/flicker-client.js');
+
+   async function main() {
+     const { link, expiresAt } = await createSecretLink('the secret', '1h', loadConfig());
+     console.log(link);
+     console.log(`Expires at ${expiresAt}`);
+   }
+
+   main();
+   ```
+
+2. Set the address of the site and your API key, and run the program. In PowerShell:
+
+   ```powershell
+   $env:FLICKER_URL = "https://secrets.example.com"
+   $env:FLICKER_API_KEY = "fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
+   node example.js
+   ```
+
+   In the terminal of macOS or Linux:
+
+   ```bash
+   export FLICKER_URL="https://secrets.example.com"
+   export FLICKER_API_KEY="fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
+   node example.js
+   ```
+
+The lifetimes `5m`, `30m`, `1h`, `4h`, `12h`, `24h`, `3d` and `7d` can be used, provided that the server permits them.
+
+## Administration of API keys
+
+API keys, plans and usage records are managed with an offline tool on the administrator's own computer. The procedures are described in the [administrator's guide](key-management.md).

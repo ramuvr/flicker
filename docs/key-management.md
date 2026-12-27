@@ -1,409 +1,578 @@
-# API key management (administrator guide)
+# Administrator's guide to the Flicker API
 
-End-to-end steps for the person who issues and manages Flicker API keys: first setup, issuing, changing and revoking keys while the server runs, planned maintenance, starting again after a restart or from nothing, and backing up and restoring. Each procedure is complete; run the commands in the order shown.
+This guide is intended for the administrator of a Flicker site, who issues API keys to customers and manages them. It describes the preparation of the administrator's computer, the issue, change and revocation of API keys, the announcement of planned maintenance, the monthly usage report, and the backup and restoration of the records. Each procedure contains all of the necessary commands. Run them in the order in which they are given.
 
-Everything here runs on the administrator's own computer with `admin/flicker-keys.js`. The tool makes no network connections, and the vault never goes to the web server. API reference for callers: [api.md](api.md). Command-line tool and MCP server for customers: [../clients/README.md](../clients/README.md).
+The API is described in [api.md](api.md). The command-line tool and the MCP server for users of the API are described in [clients/README.md](../clients/README.md).
 
 ## Contents
 
-1. [How it fits together](#1-how-it-fits-together)
-2. [Sample values used in this guide](#2-sample-values-used-in-this-guide)
-3. [One-time setup of the administrator computer](#3-one-time-setup-of-the-administrator-computer)
-4. [Create the vault, plans and first key](#4-create-the-vault-plans-and-first-key)
-5. [Load the keys into the server](#5-load-the-keys-into-the-server): local test, Azure, Docker
-6. [Check the key works](#6-check-the-key-works)
-7. [Day-to-day while the server runs](#7-day-to-day-while-the-server-runs): add, change, renew, revoke, emergency revoke
-8. [Restarts and starting from scratch](#8-restarts-and-starting-from-scratch)
-9. [Backups](#9-backups)
-10. [Restore](#10-restore)
+1. [Overview](#1-overview)
+2. [Sample values](#2-sample-values)
+3. [Preparation of the administrator's computer](#3-preparation-of-the-administrators-computer)
+4. [Vault, plan and first API key](#4-vault-plan-and-first-api-key)
+5. [Installation of the keys file on the server](#5-installation-of-the-keys-file-on-the-server)
+6. [Verification of an API key](#6-verification-of-an-api-key)
+7. [Management of API keys during operation](#7-management-of-api-keys-during-operation)
+8. [Restart and reinstallation](#8-restart-and-reinstallation)
+9. [Backup](#9-backup)
+10. [Restoration](#10-restoration)
 11. [Monthly usage and billing](#11-monthly-usage-and-billing)
 12. [Planned maintenance](#12-planned-maintenance)
 13. [Troubleshooting](#13-troubleshooting)
 14. [Command reference](#14-command-reference)
 
-## 1. How it fits together
+## 1. Overview
 
-| Item | Where it lives | Contains | Secret? | Who makes it |
-| --- | --- | --- | --- | --- |
-| Vault `keys.vault` | **Administrator computer only**, plus your backups | Every key's id, fingerprint, customer label, reference, plan, dates; plans; imported usage. Encrypted with your passphrase | Yes (encrypted) | `flicker-keys.js` |
-| Vault passphrase | Your password manager | Opens the vault | **Yes** | You |
-| The API key `fk_<id>_<secret>` | Only with the customer | Lets them call the API | **Yes** | Shown once by `create`, stored nowhere |
-| Keys file `flicker-keys.json` | On the server (`/home/data/` on Azure, a mounted folder in Docker) | Fingerprints, expiry and limits of active keys; public plans | No (cannot be used to call the API) | `flicker-keys.js export --file` |
-| Usage file `flicker-usage.json` | On the server, next to the keys file | Links created per key id per month | No | The server |
-
-Rules that follow from this:
-
-- **The vault is the only record of your customers.** It never goes to the server. Keeping it safe is your job, on your computer and your backup drives (section 9). Azure Backup is not needed for keys.
-- **The keys file can always be rebuilt** from the vault with one command, so it needs no backup of its own.
-- **The server reads the keys file by itself** every 15 seconds (`CONTROL_FILE_CHECK_SECONDS`). Changing keys never needs a restart, so customers' unread links are never lost because of key changes.
-- **After every change in the vault, run `export --file` and put the file on the server.** A change in the vault alone does nothing.
-
-### Keys file or `API_KEYS`?
-
-| | Keys file (`KEYS_FILE`, recommended) | `API_KEYS` app setting |
-| --- | --- | --- |
-| Applying a change | Copy or upload the file; the server picks it up within `CONTROL_FILE_CHECK_SECONDS` (default 15 s) | Change the setting; App Service restarts the app |
-| Unread secrets | Kept | **Deleted** by the restart |
-| Monthly counts without `USAGE_FILE` | Kept | Reset by the restart |
-| Plans on the API access page | Yes (plans marked public) | No |
-
-This guide uses the keys file. `API_KEYS` (the printed value from `create`, `update`, `revoke` and `export`) still works for simple setups; the server refuses to start with both set.
+API keys are managed with the key tool, `admin/flicker-keys.js`, which runs on the administrator's own computer. The tool keeps all records in an encrypted file, the vault, and makes no network connections. The server receives a keys file, by which it recognises the valid API keys. The keys file contains only fingerprints of the API keys and cannot be used to call the API.
 
 ```mermaid
-flowchart LR
-    subgraph admin["Administrator computer"]
-        vault[("keys.vault<br/>encrypted")]
-        tool["flicker-keys.js"]
-        kf["flicker-keys.json"]
-        tool <--> vault
-        tool -- "export --file" --> kf
+flowchart TB
+    subgraph admin["Administrator's computer"]
+        direction LR
+        vault[("Vault<br/>keys.vault")] <--> tool["Key tool<br/>flicker-keys.js"] -- "export" --> kfile["Keys file"]
     end
-    backups[("Backup drives<br/>E: and offsite")]
-    vault -- "backup --to" --> backups
-    subgraph server["Server (local, Azure or Docker)"]
-        skf["keys file"]
-        app["server.js<br/>re-reads every 15 s"]
-        uf["usage file"]
-        skf --> app
-        app <--> uf
+    subgraph server["Server"]
+        direction LR
+        kfile2["Keys file"] -- "checked every<br/>15 seconds" --> srv["server.js"] <--> usage["Usage file"]
     end
-    kf -- "copy or upload" --> skf
-    uf -- "download monthly" --> tool
-    tool -- "fk_ key, once" --> cust(["Customer"])
+    tool -- "API key,<br/>displayed once" --> cust(["Customer"])
+    vault -- "backup" --> drives[("Backup drives")]
+    kfile -- "copy" --> kfile2
+    usage -- "monthly download" --> tool
 ```
 
-## 2. Sample values used in this guide
+| Item | Location | Contents | Confidential |
+| --- | --- | --- | --- |
+| Vault, `keys.vault` | Administrator's computer and backup drives | For each API key: ID, fingerprint, customer label, reference, plan and dates. The vault also contains the plans and the imported usage records. It is encrypted with a passphrase | Yes |
+| Passphrase of the vault | Password manager | Opens the vault | Yes |
+| API key, `fk_<id>_<secret>` | With the customer only | Gives access to the API. It is displayed once, when it is created, and is not stored | Yes |
+| Keys file, `flicker-keys.json` | Server | Fingerprints, expiry dates and limits of the active API keys, and the public plans | No |
+| Usage file, `flicker-usage.json` | Server | Number of links created with each API key in each month | No |
+| Maintenance file, `flicker-maintenance.json` | Server | Start, expected end and note of a planned maintenance | No |
 
-Replace these with your own. Everything else in the commands is typed exactly as shown.
+The following principles apply:
 
-| What | Sample value |
+- The vault is the only record of the customers. It must not be copied to the server.
+- The keys file is produced from the vault and can be produced again at any time.
+- A change in the vault takes effect only after the keys file has been exported and copied to the server.
+- The server checks the keys file and the maintenance file every 15 seconds and applies changes without a restart. Unread secrets are preserved. The interval can be changed with the setting `CONTROL_FILE_CHECK_SECONDS`.
+
+### Keys file and `API_KEYS` setting
+
+API keys can be supplied to the server in a keys file (`KEYS_FILE`) or in the setting `API_KEYS`. The two methods cannot be combined. This guide uses the keys file.
+
+| Property | Keys file | `API_KEYS` setting |
+| --- | --- | --- |
+| Method of applying a change | The file is copied to the server. No restart is necessary | The setting is changed. App Service then restarts the application |
+| Unread secrets | Preserved | Deleted by the restart |
+| Monthly counts if `USAGE_FILE` is not set | Preserved | Reset by the restart |
+| Public plans on the API access page | Displayed | Not available |
+
+Several commands of the key tool also print the value for `API_KEYS`. When a keys file is used, this part of the output can be disregarded.
+
+## 2. Sample values
+
+The commands in this guide contain the following sample values. Replace them with your own.
+
+| Item | Sample value |
 | --- | --- |
-| Repository folder on the administrator computer | `S:\root\flicker` |
-| Vault folder | `S:\Flicker` (vault file `S:\Flicker\keys.vault`) |
-| Keys file written on the administrator computer | `S:\Flicker\flicker-keys.json` |
-| Backup drive and offsite drive | `E:\flicker-backups` and `F:\flicker-offsite` |
+| Folder of the repository on the administrator's computer | `S:\root\flicker` |
+| Folder of the vault | `S:\Flicker` |
+| Keys file on the administrator's computer | `S:\Flicker\flicker-keys.json` |
+| First backup drive | `E:\flicker-backups` |
+| Second backup drive, kept at another location | `F:\flicker-offsite` |
 | Plan | `starter`: 30 requests per minute, 1000 links per month, note `A$9/month` |
-| Customer | `Acme Pty Ltd`, invoice `INV-1001`, paid until `2027-12-31` |
-| Azure resource group and app | `rg-flicker` and `flicker-prod`; site `https://flicker.network` |
-| Server folder on Azure | `/home/data` |
-| Docker host folder | `/srv/flicker-data` (Linux) |
+| Customer | `Acme Pty Ltd`, invoice `INV-1001`, access until 31 December 2027 |
+| ID of the customer's API key | `4f2a9c1e7b3d5a60` |
+| Azure resource group and web app | `rg-flicker` and `flicker-prod` |
+| Address of the site | `https://secrets.example.com` |
+| Folder for data files on App Service | `/home/data` |
+| Account and name of the Docker host | `admin@docker-host` |
+| Folder for data files on the Docker host | `/srv/flicker-data` |
 
-Commands for the administrator computer are PowerShell. Every `flicker-keys.js` command except `maintenance` asks for the vault passphrase; nothing is shown while you type it.
+Commands for the administrator's computer are written for PowerShell on Windows. Commands for the SSH console of App Service and for a Docker host are written for Bash.
 
-## 3. One-time setup of the administrator computer
+All commands of the key tool, except the `maintenance` commands, request the passphrase of the vault. Nothing is displayed while the passphrase is typed.
 
-1. Install **Node.js 22 or later** (26 recommended) from nodejs.org. Check:
+## 3. Preparation of the administrator's computer
+
+### 3.1 Installation
+
+1. Install Node.js 22 or later from [nodejs.org](https://nodejs.org/). Node.js 26 is recommended. Check the installation:
+
    ```powershell
    node --version
    ```
-   Expected: `v22.x` or higher.
-2. Install **Git** and get the repository (the key tool needs no `npm install`):
+
+   The output is a version number of `v22` or higher.
+
+2. Install [Git](https://git-scm.com/) and copy the repository to the computer:
+
    ```powershell
+   New-Item -ItemType Directory -Force S:\root
    cd S:\root
    git clone https://github.com/ramuvr/flicker.git
-   cd S:\root\flicker
    ```
-   Later, to update: `cd S:\root\flicker` then `git pull`.
-3. Create the vault folder outside the repository:
+
+   The key tool requires no further packages. To update the copy at a later time, run `git pull` in the folder `S:\root\flicker`.
+
+3. Create a folder for the vault. It must not be inside the repository.
+
    ```powershell
    New-Item -ItemType Directory -Force S:\Flicker
    ```
-4. For Azure only: install the **Azure CLI** and sign in:
+
+4. If the site runs on App Service, install the Azure CLI:
+
    ```powershell
-   winget install -e --id Microsoft.AzureCLI
+   winget install --exact --id Microsoft.AzureCLI
+   ```
+
+   Close the PowerShell window, open a new one, and sign in:
+
+   ```powershell
    az login
    az account show --query name
    ```
-   The last command prints the subscription that holds `flicker-prod`. If it is the wrong one: `az account set --subscription "<subscription name>"`.
 
-Every new PowerShell window used for key work starts with:
+   The last command displays the name of the current subscription. If the web app belongs to another subscription, select that subscription:
+
+   ```powershell
+   az account set --subscription "<name of the subscription>"
+   ```
+
+### 3.2 Preparation of a PowerShell window
+
+Whenever you open a new PowerShell window to manage API keys, run the following commands first. The variable applies only to this window.
 
 ```powershell
 cd S:\root\flicker
 $env:FLICKER_VAULT = "S:\Flicker"
 ```
 
-`$env:` values last only for that window.
+## 4. Vault, plan and first API key
 
-## 4. Create the vault, plans and first key
+Carry out these steps once, in a PowerShell window prepared according to section 3.2.
 
-Run once, in a key-work window (section 3).
+1. Generate a passphrase of at least 12 characters with your password manager and save it there. Then create the vault. The tool requests the passphrase twice.
 
-1. **Create the vault.** Use a long passphrase (at least 12 characters) generated by your password manager, and save it there first.
    ```powershell
    node admin/flicker-keys.js init
    ```
-   Expected: `Created an empty encrypted vault at S:\Flicker\keys.vault.`
-2. **First backup straight away** (plug in the backup drive):
+
+   ```text
+   Created an empty encrypted vault at S:\Flicker\keys.vault. Keep an offline backup and the passphrase in a password manager.
+   ```
+
+2. Connect the first backup drive and create a backup:
+
    ```powershell
    node admin/flicker-keys.js backup --to E:\flicker-backups
    ```
-3. **Create a plan.** `--public yes` shows it on the optional API access page; leave it out to keep it private.
-   ```powershell
-   node admin/flicker-keys.js plan set starter --rate 30 --quota 1000 --note "A$9/month" --public yes
-   node admin/flicker-keys.js plan list
+
+   ```text
+   Backup written and checked: E:\flicker-backups\keys-2027-01-01-09-00-00.vault
    ```
-   `--quota 0` means no monthly limit.
-4. **Issue a key for the customer:**
+
+3. Create a plan:
+
+   ```powershell
+   node admin/flicker-keys.js plan set starter --rate 30 --quota 1000 --note 'A$9/month' --public yes
+   ```
+
+   ```text
+   Added plan "starter": 30 requests per minute, 1000 links per month. Active keys on it: 0.
+   ```
+
+   The option `--rate` states the number of requests per minute, and `--quota` the number of links per calendar month. The value 0 for `--quota` means that the number of links is not limited. The option `--public yes` displays the plan on the API access page. Without it, the plan is private.
+
+   Enclose the note in single quotation marks. Within double quotation marks, PowerShell interprets `$9` as a variable and removes it.
+
+4. Create an API key for the customer:
+
    ```powershell
    node admin/flicker-keys.js create --label "Acme Pty Ltd" --ref INV-1001 --plan starter --expires 2027-12-31
    ```
-   Output (sample):
-   ```
+
+   ```text
    New API key for "Acme Pty Ltd" (id 4f2a9c1e7b3d5a60, plan starter, expires 2027-12-31):
 
      fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk
+
+   Give it to its user through a secure channel. It is shown only this once and is not stored anywhere.
+
+   Server setting API_KEYS (replace the whole value; contains no usable keys):
+   4f2a9c1e7b3d5a60:<fingerprint>:1830297599:30:1000
    ```
-   Copy the `fk_...` line now: it is never shown again. Send it to the customer through a secure channel (for example a one-time Flicker link, with the customer's email sent separately). Note the id (`4f2a9c1e7b3d5a60`): you need it to change or revoke the key.
-5. **Write the keys file:**
+
+   Copy the line that begins with `fk_` and send it to the customer through a secure channel, for example with a Flicker link. The API key cannot be displayed again. Note the ID, `4f2a9c1e7b3d5a60`, which is needed to change or revoke the API key. The last two lines of the output are not needed when a keys file is used.
+
+   The API key remains valid until the end of the expiry date in Coordinated Universal Time (UTC). Without the option `--expires`, it does not expire.
+
+5. Export the keys file:
+
    ```powershell
    node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
    ```
-   Expected: `Wrote 1 active key(s) and 1 public plan(s) to S:\Flicker\flicker-keys.json.`
-6. **Back up again** (the vault changed):
+
+   ```text
+   Wrote 1 active key(s) and 1 public plan(s) to S:\Flicker\flicker-keys.json.
+   ```
+
+   The tool also displays a command for copying the file to App Service. The same command, with the sample values, is given in section 5.2.
+
+6. Create another backup, because the vault has changed:
+
    ```powershell
    node admin/flicker-keys.js backup --to E:\flicker-backups
    ```
 
-## 5. Load the keys into the server
+## 5. Installation of the keys file on the server
 
-Pick the environment. Each one is set up once; after that, loading keys is only "copy or upload the keys file" (section 7).
+The server is configured once for the keys file, the usage file and the maintenance file. Follow the section that applies to your server.
 
-### 5a. Local test server (Windows)
+### 5.1 Local test server
 
-Use a second PowerShell window for the server and keep it open while testing.
+A test server on the administrator's computer reads the exported keys file directly. Open a second PowerShell window and run the following commands:
 
 ```powershell
 cd S:\root\flicker
 npm ci
 Remove-Item Env:API_KEYS -ErrorAction SilentlyContinue
-$env:KEYS_FILE  = "S:\Flicker\flicker-keys.json"
+$env:KEYS_FILE = "S:\Flicker\flicker-keys.json"
 $env:USAGE_FILE = "S:\Flicker\flicker-usage.json"
+$env:MAINTENANCE_FILE = "S:\Flicker\flicker-maintenance.json"
 node server.js
 ```
 
-Expected in the window:
+The command `Remove-Item` deletes the variable `API_KEYS` if it was set for an earlier test. The server displays the following messages:
 
-```
+```text
 KEYS_FILE: loaded 1 key(s) and 1 offered plan(s)
+MAINTENANCE_FILE: S:\Flicker\flicker-maintenance.json not found; no maintenance planned
 Listening on port 8080
 ```
 
-The site is `http://localhost:8080`. Closing the window stops the server; unopened links are then gone (they are only in memory).
+The site is available at `http://localhost:8080`. Keep the window open during the test. To stop the server, press Ctrl+C. Unread secrets are then deleted.
 
-### 5b. Azure App Service
+### 5.2 Azure App Service
 
-Done once per app. Changing app settings restarts the app, so do this before you have users, or during planned maintenance.
+A change to the app settings restarts the application and deletes unread secrets. Carry out these steps before the site is opened to users or during planned maintenance.
 
-1. **Upload the keys file** from the administrator computer:
+1. Copy the keys file to the web app:
+
    ```powershell
    az webapp deploy --resource-group rg-flicker --name flicker-prod --type static --clean false --restart false --src-path S:\Flicker\flicker-keys.json --target-path /home/data/flicker-keys.json
    ```
-   If the command is refused, use the portal fallback below.
-2. **Set the app settings** (one restart):
+
+   The command follows Microsoft's documentation and has not been tested on a live web app. If it fails, use the method described under [Copying a file without the Azure CLI](#copying-a-file-without-the-azure-cli).
+
+2. Configure the paths of the data files:
+
    ```powershell
    az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings KEYS_FILE=/home/data/flicker-keys.json USAGE_FILE=/home/data/flicker-usage.json MAINTENANCE_FILE=/home/data/flicker-maintenance.json
    ```
-   If `API_KEYS` was set before, remove it (the app refuses to start with both):
+
+   The output displays the value `null` for every setting, because the Azure CLI does not return the values of app settings. The values are saved nevertheless.
+
+   If the setting `API_KEYS` exists, remove it. The application does not start when both settings are present.
+
    ```powershell
    az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names API_KEYS
    ```
-3. **Check the log.** Portal: App Service `flicker-prod` > Monitoring > App Service logs > Application logging: File System > Save (once); then Monitoring > Log stream. Or from PowerShell:
+
+3. Enable the application log and display it:
+
    ```powershell
    az webapp log config --resource-group rg-flicker --name flicker-prod --docker-container-logging filesystem
    az webapp log tail --resource-group rg-flicker --name flicker-prod
    ```
-   Expected: `KEYS_FILE: loaded 1 key(s) and 1 offered plan(s)`. Ctrl+C stops the stream.
 
-`/home` is persistent storage on App Service for code apps, so the files survive restarts and redeploys. (Custom containers on App Service also need the app setting `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true`.)
+   After the application has started, the log contains the following messages:
 
-**Portal fallback for uploading (no Azure CLI):**
+   ```text
+   KEYS_FILE: loaded 1 key(s) and 1 offered plan(s)
+   MAINTENANCE_FILE: /home/data/flicker-maintenance.json not found; no maintenance planned
+   Listening on port 8080
+   ```
 
-1. Open `flicker-keys.json` on your computer in Notepad and copy all of it.
-2. Portal: App Service `flicker-prod` > Development Tools > SSH > Go.
-3. In the SSH window type the two commands below, paste the file content after the second one, press Enter, then Ctrl+D:
+   To close the log, press Ctrl+C. In the Azure portal, the log is enabled under **Monitoring** > **App Service logs** > **Application logging** > **File System** and displayed under **Monitoring** > **Log stream**.
+
+The folder `/home` is persistent storage. Its files are preserved when the application is restarted or deployed. A web app that runs a custom container also requires the app setting `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true`.
+
+#### Copying a file without the Azure CLI
+
+1. Open the file `S:\Flicker\flicker-keys.json` in Notepad and copy its complete contents.
+2. In the Azure portal, open the web app `flicker-prod` and select **Development Tools** > **SSH** > **Go**.
+3. In the SSH window, run the following commands:
+
    ```bash
    mkdir -p /home/data
    cat > /home/data/flicker-keys.json
    ```
-4. Check: `cat /home/data/flicker-keys.json` shows the content. The server applies it within 15 seconds.
 
-### 5c. Docker (any Linux host)
+4. Paste the contents, press Enter, and then press Ctrl+D.
+5. Display the file and compare it with the original:
 
-1. On the host, create the data folder owned by the container's user (uid 1000, the `node` user in the image):
+   ```bash
+   cat /home/data/flicker-keys.json
+   ```
+
+### 5.3 Docker
+
+These steps apply to a Linux host. The account `admin` must be permitted to run `sudo` and, as a member of the group `docker`, the `docker` commands.
+
+1. On the host, create the folder for the data files. The application runs in the container with the user ID 1000, which must own the folder.
+
    ```bash
    sudo mkdir -p /srv/flicker-data
    sudo chown 1000:1000 /srv/flicker-data
    ```
-2. Copy the keys file from the administrator computer to the host (example with `scp`, from PowerShell):
-   ```powershell
-   scp S:\Flicker\flicker-keys.json admin@docker-host:/srv/flicker-data/flicker-keys.json
-   ```
-3. Build and start the container with the folder mounted at `/data`:
+
+2. On the host, build the image and start the container:
+
    ```bash
-   docker build -t flicker .
-   docker run -d --name flicker --restart unless-stopped -p 8080:8080 \
-     -v /srv/flicker-data:/data \
-     -e KEYS_FILE=/data/flicker-keys.json \
-     -e USAGE_FILE=/data/flicker-usage.json \
-     -e MAINTENANCE_FILE=/data/flicker-maintenance.json \
+   git clone https://github.com/ramuvr/flicker.git
+   cd flicker
+   docker build --tag flicker .
+   docker run --detach --name flicker --restart unless-stopped --publish 8080:8080 \
+     --volume /srv/flicker-data:/data \
+     --env KEYS_FILE=/data/flicker-keys.json \
+     --env USAGE_FILE=/data/flicker-usage.json \
+     --env MAINTENANCE_FILE=/data/flicker-maintenance.json \
      flicker
    ```
-4. Check the log:
+
+3. On the administrator's computer, copy the keys file to the host and from there into the container:
+
+   ```powershell
+   scp S:\Flicker\flicker-keys.json admin@docker-host:flicker-keys.json
+   ssh admin@docker-host docker cp flicker-keys.json flicker:/data/flicker-keys.json
+   ```
+
+4. On the host, display the log:
+
    ```bash
    docker logs flicker
    ```
-   Expected: `KEYS_FILE: loaded 1 key(s) and 1 offered plan(s)`.
 
-Serve it to users over HTTPS through a reverse proxy; the browser's encryption only works on HTTPS (or `localhost`).
+   Within 15 seconds, the log contains the following message:
 
-## 6. Check the key works
+   ```text
+   KEYS_FILE: loaded 1 key(s) and 1 offered plan(s)
+   ```
 
-From any computer, with the customer's key (sample values). In Postman: environment variables `FLICKER_URL` and `FLICKER_API_KEY`, Authorization: Bearer Token `{{FLICKER_API_KEY}}`.
+Users must reach the site over HTTPS, through a reverse proxy, because browsers provide the encryption functions only on HTTPS pages and on `localhost`. The settings for a reverse proxy, `TRUST_PROXY_HOPS` and `PUBLIC_HOSTNAME`, are described in the [README](../README.md#network).
 
-| Request | Expected |
-| --- | --- |
-| `GET {{FLICKER_URL}}/api/v1/limits` | `200` with `ttls`, `maxPlaintextBytes` |
-| `GET {{FLICKER_URL}}/api/v1/usage` | `200` with `"monthlyQuota": 1000, "ratePerMinute": 30` |
-| Same request with Authorization: No Auth | `401` |
+## 6. Verification of an API key
 
-Or with the command-line tool, from `S:\root\flicker` (run `npm ci --prefix clients` once):
+The API key of the customer can be checked with the command-line tool. In a PowerShell window, run the following commands. For a local test server, use the address `http://localhost:8080`.
 
 ```powershell
-$env:FLICKER_URL = "https://flicker.network"          # local test: http://localhost:8080
-$env:FLICKER_API_KEY = "fk_4f2a9c1e7b3d5a60_..."       # the customer's key
+cd S:\root\flicker
+$env:FLICKER_URL = "https://secrets.example.com"
+$env:FLICKER_API_KEY = "fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
 node clients/cli/flicker.js usage
 "test secret" | node clients/cli/flicker.js create --expires 5m
 ```
 
-The last command prints a link; open it once in a browser to see `test secret`. To test with Postman's raw body instead, follow ["Trying the API in Postman"](api.md#trying-the-api-in-postman-or-any-http-tool).
+The first `node` command displays the limits of the API key:
 
-## 7. Day-to-day while the server runs
+```text
+2027-01: 0 links created (1000 of 1000 left); rate limit 30/min; key expires 2027-12-31
+```
 
-Every task is the same three steps: **change the vault, export the keys file, put the file on the server**. No restart. Start in a key-work window (section 3).
+The second displays a link. Open the link in a browser and select **Reveal secret**. The page displays `test secret`.
 
-How to "put the file on the server" (used by every task below):
+An HTTP client such as Postman can also be used. Select the authorisation type **Bearer Token** and enter the API key.
 
-| Environment | Command |
+| Request | Expected result |
 | --- | --- |
-| Local test | Nothing: `export --file` already wrote `S:\Flicker\flicker-keys.json`, which the server reads |
-| Azure | `az webapp deploy --resource-group rg-flicker --name flicker-prod --type static --clean false --restart false --src-path S:\Flicker\flicker-keys.json --target-path /home/data/flicker-keys.json` (or the SSH fallback, 5b) |
-| Docker | `scp S:\Flicker\flicker-keys.json admin@docker-host:/srv/flicker-data/flicker-keys.json` |
+| `GET https://secrets.example.com/api/v1/limits` | Status 200, with the fields `ttls` and `maxPlaintextBytes` |
+| `GET https://secrets.example.com/api/v1/usage` | Status 200, with `"monthlyQuota": 1000` and `"ratePerMinute": 30` |
+| `GET https://secrets.example.com/api/v1/usage`, authorisation type **No Auth** | Status 401 |
 
-Then check the log (5a window, Azure Log stream, or `docker logs --tail 5 flicker`) for `KEYS_FILE: loaded N key(s)` within about 15 seconds.
+The creation of a link with Postman is described in [api.md](api.md#creating-a-link-with-postman).
 
-### Add a customer
+## 7. Management of API keys during operation
+
+Every change consists of three steps: the vault is changed, the keys file is exported, and the file is copied to the server. The server applies the file without a restart. Run the commands in a PowerShell window prepared according to section 3.2.
+
+### 7.1 Copying the keys file to the server
+
+| Server | Commands |
+| --- | --- |
+| Local test server | None. The server reads the exported file |
+| App Service | The `az webapp deploy` command in section 5.2, step 1 |
+| Docker | The `scp` and `ssh` commands in section 5.3, step 3 |
+
+Display the log as described in section 5. Within 15 seconds, it contains a message such as `KEYS_FILE: loaded 2 key(s) and 1 offered plan(s)`. The numbers must be the same as in the output of the `export` command.
+
+### 7.2 Issue of an API key
 
 ```powershell
 node admin/flicker-keys.js create --label "Beta Labs" --ref INV-1002 --plan starter --expires 2027-06-30
 node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
-# put the file on the server (table above)
 node admin/flicker-keys.js backup --to E:\flicker-backups
 ```
 
-Send the printed `fk_...` key to the customer securely. Keep billing and contact details in your billing system; in the vault keep only a label and a reference that link to them. `--expires` is the last day the key works (end of that day, UTC).
+Copy the keys file to the server (section 7.1). Then send the API key to the customer through a secure channel.
 
-### Requests from the API access page
+Keep contact and payment details in your accounting system. The vault should contain only a label and a reference that identify the customer there.
 
-If `API_ACCESS_PAGE=1`, visitors' requests arrive as ordinary emails at `CONTACT_EMAIL` (name, email, organisation, plan, term, expected volume, how and what for). The website stores nothing. Reply, agree the price and payment, then add the customer as above. Delete request emails you no longer need, as the privacy policy says.
+### 7.3 Requests from the API access page
 
-### Find a key id
+If the setting `API_ACCESS_PAGE` is enabled, visitors can compose a request on the website and send it from their own email application to the address in `CONTACT_EMAIL`. The request states the name, email address, organisation, plan, period, expected number of links, method of use and purpose. The website does not store it.
+
+After you have agreed the terms with the customer, issue an API key according to section 7.2. Delete requests that are no longer needed, as stated in the Privacy Policy.
+
+### 7.4 Finding the ID of an API key
 
 ```powershell
 node admin/flicker-keys.js list
 node admin/flicker-keys.js show 4f2a9c1e7b3d5a60
 ```
 
-### Change plan, renew, rename
+The command `list` displays the ID, status, dates, plan and label of every API key. The command `show` displays the details of one API key.
+
+### 7.5 Change and renewal of an API key
+
+| Purpose | Command |
+| --- | --- |
+| Change of plan. The plan must exist | `node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --plan business` |
+| New expiry date | `node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --expires 2028-12-31` |
+| New label and reference | `node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --label "Acme Group" --ref INV-2044` |
+
+The plan `business` in this example is created with the following command:
 
 ```powershell
-node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --plan business          # upgrade (plan must exist: plan set business ...)
-node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --expires 2028-12-31     # renewal
-node admin/flicker-keys.js update 4f2a9c1e7b3d5a60 --label "Acme Group" --ref INV-2044
+node admin/flicker-keys.js plan set business --rate 120 --quota 10000 --note 'A$49/month'
+```
+
+After the change, export the keys file and create a backup. Then copy the keys file to the server (section 7.1). The customer continues to use the same API key.
+
+```powershell
 node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
-# put the file on the server
 node admin/flicker-keys.js backup --to E:\flicker-backups
 ```
 
-The customer keeps the same key.
-
-### Change a plan's limits for everyone on it
+### 7.6 Change of a plan
 
 ```powershell
-node admin/flicker-keys.js plan set starter --rate 30 --quota 1500 --note "A$9/month"
+node admin/flicker-keys.js plan set starter --rate 30 --quota 1500
 node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
-# put the file on the server
+node admin/flicker-keys.js backup --to E:\flicker-backups
 ```
 
-### Revoke a key (non-payment, breach, key exposed)
+Copy the keys file to the server (section 7.1). The new limits apply to every API key on the plan. The options `--rate` and `--quota` are always required. If `--note` or `--public` is omitted, the previous value is retained.
+
+### 7.7 Revocation of an API key
 
 ```powershell
 node admin/flicker-keys.js revoke 4f2a9c1e7b3d5a60
 node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
-# put the file on the server
 node admin/flicker-keys.js backup --to E:\flicker-backups
 ```
 
-Within about 15 seconds the key gets `401` (or `404` if it was the last active key, because the API is then off). If the key was exposed and the customer is still paying, issue a replacement with `create` and send it.
+Copy the keys file to the server (section 7.1). Within 15 seconds, the server refuses the API key with status 401. If it was the last active API key, the API is disabled and returns status 404.
 
-### Emergency revoke without the vault (away from your computer)
+A revoked API key cannot be reactivated. If an API key has been disclosed to an unauthorised person, issue a new one to the customer (section 7.2) and revoke the disclosed one.
 
-Use this only when the key must stop now and the vault is not at hand. On Azure:
+### 7.8 Emergency revocation without the vault
 
-1. Portal: App Service `flicker-prod` > Development Tools > SSH > Go.
-2. Look at the file:
+If an API key must be revoked immediately and the vault is not available, remove the API key from the keys file on the server.
+
+On App Service:
+
+1. In the Azure portal, open the web app `flicker-prod` and select **Development Tools** > **SSH** > **Go**.
+2. Display the keys file:
+
    ```bash
    cat /home/data/flicker-keys.json
    ```
-   Each entry in `"keys"` starts with a key id, for example `"4f2a9c1e7b3d5a60:...:1830297599:30:1000"`.
-3. Remove that entry (replace the id with the one to revoke):
+
+   Each entry under `keys` begins with the ID of an API key, for example `4f2a9c1e7b3d5a60:<fingerprint>:1830297599:30:1000`.
+
+3. Remove the entry. Replace the ID in the command with the ID of the API key to be revoked.
+
    ```bash
-   node -e "const f='/home/data/flicker-keys.json',fs=require('fs'),d=JSON.parse(fs.readFileSync(f));d.keys=d.keys.filter(k=>!k.startsWith('4f2a9c1e7b3d5a60:'));fs.writeFileSync(f,JSON.stringify(d,null,1))"
+   node -e 'const f="/home/data/flicker-keys.json",fs=require("fs"),d=JSON.parse(fs.readFileSync(f));d.keys=d.keys.filter(k=>!k.startsWith("4f2a9c1e7b3d5a60:"));fs.writeFileSync(f,JSON.stringify(d,null,1))'
    ```
-4. Log stream shows `KEYS_FILE: loaded N key(s)` with one fewer key. The revoked key now gets `401` (`404` if no keys are left).
-5. Back at your computer, run `revoke 4f2a9c1e7b3d5a60`, then export and upload as usual, so the vault and server agree.
 
-Docker: the same `node -e` command with `/srv/flicker-data/flicker-keys.json`, run on the host (or `docker exec flicker node -e "..."` with `/data/flicker-keys.json`).
+4. Display the log (section 5.2, step 3). Within 15 seconds, the message `KEYS_FILE: loaded` states one API key fewer.
+5. As soon as the vault is available, carry out section 7.7. Otherwise, the next keys file would make the API key valid again.
 
-## 8. Restarts and starting from scratch
+On a Docker host, run the following commands instead of those in steps 2 and 3:
 
-| Situation | What to do |
+```bash
+docker exec flicker cat /data/flicker-keys.json
+docker exec flicker node -e 'const f="/data/flicker-keys.json",fs=require("fs"),d=JSON.parse(fs.readFileSync(f));d.keys=d.keys.filter(k=>!k.startsWith("4f2a9c1e7b3d5a60:"));fs.writeFileSync(f,JSON.stringify(d,null,1))'
+```
+
+## 8. Restart and reinstallation
+
+| Situation | Action |
 | --- | --- |
-| Server restarts (redeploy, setting change, Azure maintenance, `docker restart`) | Nothing. The keys and usage files are on persistent storage and are read at startup. Unopened links are lost (memory only); plan restarts with [maintenance mode](#12-planned-maintenance) |
-| Local test server, new PowerShell window | Run 5a again (the `$env:` lines and `node server.js`) |
-| Administrator computer restarted | Nothing for the server. For key work, open a window as in section 3 |
-| New administrator computer | Section 3 on the new computer, then copy the newest vault from `E:\flicker-backups` (section 10a) and run `verify`. No server change needed. Delete the vault from a computer you stop using |
-| New Azure app, or app recreated | Section 5b. Upload the keys file (export from the vault first) and, to keep this month's quotas, the last downloaded usage file **before** setting the app settings, because the usage file is read at startup |
-| New Docker host | Section 5c. Copy the keys file and the last downloaded usage file into `/srv/flicker-data` **before** `docker run` |
-| Starting completely over (testing) | Stop the server; rename `S:\Flicker\keys.vault` to `keys-old.vault`; delete `S:\Flicker\flicker-keys.json` and `S:\Flicker\flicker-usage.json`; then sections 4 and 5. Old keys stop working once the new keys file is loaded |
+| Restart of the server because of a deployment, a changed setting, maintenance by Azure or `docker restart` | None. The server reads the data files again when it starts. Unread secrets are deleted. A planned restart can be announced (section 12) |
+| Restart of the local test server | Run the commands in section 5.1 again |
+| Restart of the administrator's computer | None on the server. Prepare a new PowerShell window (section 3.2) |
+| New administrator's computer | Carry out section 3 on the new computer and restore the vault from the newest backup (section 10.1). Delete the vault from the computer that is no longer used. No change is necessary on the server |
+| New web app on App Service | Copy the usage file (section 8.1), and then carry out section 5.2 |
+| New Docker host | Carry out section 5.3. Copy the usage file (section 8.1) between steps 1 and 2 |
+| Test installation that is to begin with an empty vault | Carry out section 8.2 |
 
-To upload a usage file to Azure in the "new app" case:
+### 8.1 Transfer of the usage file to a new server
+
+The server reads the usage file only when it starts. To preserve the counts of the current month, copy the file that was downloaded last (section 11) before the application starts with the setting `USAGE_FILE`.
+
+For App Service, run the following command before step 2 of section 5.2:
 
 ```powershell
 az webapp deploy --resource-group rg-flicker --name flicker-prod --type static --clean false --restart false --src-path S:\Flicker\usage\flicker-usage.json --target-path /home/data/flicker-usage.json
 ```
 
-## 9. Backups
+For Docker, run the following commands before step 2 of section 5.3. The second command requests the password of the account `admin` for `sudo`.
 
-### What to back up, and what not to
+```powershell
+scp S:\Flicker\usage\flicker-usage.json admin@docker-host:flicker-usage.json
+ssh -t admin@docker-host sudo install -o 1000 -g 1000 -m 600 flicker-usage.json /srv/flicker-data/flicker-usage.json
+```
 
-| Item | Back up? | How |
+### 8.2 New beginning with an empty vault
+
+1. Stop the local test server with Ctrl+C.
+2. Rename the vault and delete the data files:
+
+   ```powershell
+   Rename-Item S:\Flicker\keys.vault keys-old.vault
+   Remove-Item S:\Flicker\flicker-keys.json, S:\Flicker\flicker-usage.json -ErrorAction SilentlyContinue
+   ```
+
+3. Carry out sections 4 and 5 again. The previous API keys are no longer valid when the server has loaded the new keys file.
+
+## 9. Backup
+
+### 9.1 Items to be backed up
+
+| Item | Backup | Method |
 | --- | --- | --- |
-| Vault `keys.vault` | **Yes, always** | `backup --to`, after every change, to two drives (below) |
-| Vault passphrase | **Yes** | In your password manager only; never next to the backups |
-| Keys file | No | Rebuilt any time with `export --file` |
-| Usage file | Monthly is enough | Download and `usage import` it (section 11); the vault backups then hold it |
-| API keys `fk_...` | **Never** | Not stored by design; replace a lost one with `create` |
+| Vault | Required | Command `backup` after every change, on two drives |
+| Passphrase | Required | Password manager. Do not keep the passphrase together with the backups |
+| Keys file | Not required | The file can be exported again from the vault |
+| Usage file | Monthly | Import into the vault (section 11). The backups of the vault then contain the counts |
+| API keys | Not possible | API keys are not stored. A lost API key is replaced with a new one |
 
-**Do you need Azure Backup?** Not for keys. The server holds nothing that cannot be rebuilt from the vault, and the vault must not be on the server. App Service already takes automatic backups of `/home` on Basic tier and above (hourly, kept 30 days, not downloadable, stored in the same datacenter; Microsoft says not to rely on them for disaster recovery). That covers the usage file between your monthly downloads at no extra effort. Docker: back up `/srv/flicker-data` with the host's normal backup if you want the same.
+Azure Backup is not required for the API keys, because the server holds only files that can be produced again from the vault. Between the monthly imports, the usage file is covered by the automatic backups of App Service. These are available from the Basic tier upwards, are created every hour and are kept for 30 days. They cannot be downloaded and are stored in the same data centre. Microsoft does not recommend them for disaster recovery.
 
-### Routine (3-2-1: three copies, two kinds of storage, one away from your desk)
+On a Docker host, include the folder `/srv/flicker-data` in the regular backup of the host.
 
-| Copy | Where | When |
+### 9.2 Backup of the vault
+
+| Copy | Location | Time |
 | --- | --- | --- |
-| Working vault | `S:\Flicker\keys.vault` | Always |
-| Backup 1 | `E:\flicker-backups` (a drive kept at home) | After every change |
-| Backup 2 | `F:\flicker-offsite` (a drive kept elsewhere, or a cloud folder you trust) | Monthly |
+| Vault in use | `S:\Flicker\keys.vault` | Always present |
+| First backup | `E:\flicker-backups` | After every change |
+| Second backup | `F:\flicker-offsite`, a drive kept at another location | Monthly |
 
 ```powershell
 node admin/flicker-keys.js backup --to E:\flicker-backups
@@ -411,17 +580,21 @@ node admin/flicker-keys.js backup --to F:\flicker-offsite
 node admin/flicker-keys.js verify
 ```
 
-`backup` writes `keys-YYYY-MM-DD-HH-MM-SS.vault` and checks it opens. The vault is encrypted, so a cloud copy reveals nothing without the passphrase. Every change also leaves `S:\Flicker\keys.vault.bak` (the previous version).
+The command `backup` writes a file whose name contains the date and time, for example `keys-2027-01-01-09-00-00.vault`, and checks that the file can be opened. The command `verify` checks the vault in use. Because the vault is encrypted, a backup can also be kept in cloud storage.
 
-### Test a backup (every few months)
+When the vault is changed, the tool keeps the previous version in the file `S:\Flicker\keys.vault.bak`.
+
+### 9.3 Test of a backup
+
+Check every few months that a backup can be read:
 
 ```powershell
 node admin/flicker-keys.js list --vault E:\flicker-backups\keys-2027-01-01-09-00-00.vault
 ```
 
-It should list your customers after the passphrase.
+The output lists the API keys that existed at the time of the backup.
 
-### Change the passphrase
+### 9.4 Change of the passphrase
 
 ```powershell
 node admin/flicker-keys.js passphrase
@@ -429,132 +602,226 @@ node admin/flicker-keys.js backup --to E:\flicker-backups
 node admin/flicker-keys.js backup --to F:\flicker-offsite
 ```
 
-The vault is re-encrypted and the old `.bak` is removed. Older backups still open only with the old passphrase: delete them once the new backups are checked.
+The first command encrypts the vault with the new passphrase and deletes the file `keys.vault.bak`. Backups that were created before the change still require the previous passphrase. Delete them after you have tested the new backups.
 
-## 10. Restore
+## 10. Restoration
 
-### 10a. Vault lost or damaged, backup exists
+### 10.1 Restoration of the vault from a backup
 
-1. Find the newest backup:
+1. Display the newest backups:
+
    ```powershell
    Get-ChildItem E:\flicker-backups | Sort-Object LastWriteTime | Select-Object -Last 3
    ```
-2. Put it in place (sample file name):
+
+2. Copy the newest backup to the folder of the vault and check it:
+
    ```powershell
    Copy-Item E:\flicker-backups\keys-2027-01-01-09-00-00.vault S:\Flicker\keys.vault
    node admin/flicker-keys.js verify
    node admin/flicker-keys.js list
    ```
-3. Compare with the server. Export to a separate file and compare key counts with the server's log line (`KEYS_FILE: loaded N key(s)`):
+
+3. Compare the vault with the server. Export the API keys to a separate file, and compare the number in the output with the number in the log of the server:
+
    ```powershell
    node admin/flicker-keys.js export --file S:\Flicker\compare.json
    ```
-   If the server has keys the backup does not (issued after the backup), those customers' details are lost: ask them, `create` new keys for them, then export and upload. If the backup still lists keys you had revoked, `revoke` them again.
-4. Export and upload the keys file (section 7), then make a fresh backup.
 
-### 10b. Only `keys.vault.bak` is available
+   If the server has loaded more API keys than the vault contains, some of them were issued after the backup. The details of these customers are not in the vault. Issue new API keys to them. API keys that were revoked after the backup must be revoked again.
+
+4. Export the keys file, copy it to the server (section 7.1), and create a backup.
+
+### 10.2 Restoration of the previous version of the vault
+
+If no backup is available, the file `keys.vault.bak` contains the version of the vault before the last change. Restore it, and then repeat the last change.
 
 ```powershell
 Copy-Item S:\Flicker\keys.vault.bak S:\Flicker\keys.vault
 node admin/flicker-keys.js verify
 ```
 
-It is the version before your last change: repeat that change.
+### 10.3 Loss of the vault or the passphrase
 
-### 10c. Vault and all backups lost, or passphrase forgotten
+A vault cannot be opened without its passphrase. The existing API keys remain valid, because the server holds the keys file. To establish new records:
 
-The encryption cannot be bypassed. Existing keys keep working because the server has the keys file. To regain control:
+1. If the previous vault still exists, rename it, as shown in section 8.2.
+2. Create a new vault and the plans (section 4).
+3. Issue a new API key to every customer.
+4. Export the keys file and copy it to the server (section 7.1). The previous API keys are then no longer valid.
 
-1. `init` a new vault and recreate your plans (section 4).
-2. `create` a new key for each customer and send it.
-3. Export and upload the keys file: the old keys stop working within 15 seconds.
+### 10.4 Restoration of a web app from an Azure backup
 
-### 10d. Azure app restored from an Azure backup
-
-A restore puts back the keys file as it was at backup time, which can bring back a key you revoked since. Straight after any restore:
+A restored web app contains the keys file as it was at the time of the backup. API keys that have been revoked since then would be valid again. Immediately after the restoration, export the keys file and copy it to the server:
 
 ```powershell
 node admin/flicker-keys.js export --file S:\Flicker\flicker-keys.json
-# then upload it (section 7)
+az webapp deploy --resource-group rg-flicker --name flicker-prod --type static --clean false --restart false --src-path S:\Flicker\flicker-keys.json --target-path /home/data/flicker-keys.json
 ```
 
 ## 11. Monthly usage and billing
 
-On the 1st of each month (UTC):
+Carry out this procedure on the first day of each month (UTC).
 
-1. Download the usage file. Azure: sign in to the portal, then open in the same browser
-   `https://flicker-prod.scm.azurewebsites.net/api/vfs/data/flicker-usage.json`
-   and save it as `S:\Flicker\usage\flicker-usage.json`. Docker: `scp admin@docker-host:/srv/flicker-data/flicker-usage.json S:\Flicker\usage\`. Local test: the file is already `S:\Flicker\flicker-usage.json`.
-2. Import and report:
+1. Create a folder for the usage files, if it does not exist:
+
+   ```powershell
+   New-Item -ItemType Directory -Force S:\Flicker\usage
+   ```
+
+2. Download the usage file.
+
+   For App Service, open the web app in the Azure portal and select **Development Tools** > **Advanced Tools** > **Go**. In the address bar of the page that opens, replace everything after the host name with `/api/vfs/data/flicker-usage.json`. The result is an address such as `https://flicker-prod.scm.azurewebsites.net/api/vfs/data/flicker-usage.json`. Save the file as `S:\Flicker\usage\flicker-usage.json`.
+
+   For Docker, run the following commands:
+
+   ```powershell
+   ssh admin@docker-host docker cp flicker:/data/flicker-usage.json flicker-usage.json
+   scp admin@docker-host:flicker-usage.json S:\Flicker\usage\flicker-usage.json
+   ```
+
+   For a local test server, copy the file:
+
+   ```powershell
+   Copy-Item S:\Flicker\flicker-usage.json S:\Flicker\usage\flicker-usage.json
+   ```
+
+3. Import the file into the vault, and create the report for the previous month:
+
    ```powershell
    node admin/flicker-keys.js usage import S:\Flicker\usage\flicker-usage.json
-   node admin/flicker-keys.js usage report --month 2027-01 --csv > S:\Flicker\usage\usage-2027-01.csv
+   node admin/flicker-keys.js usage report --month 2027-01
+   ```
+
+   ```text
+   Links created in 2027-01 (as of the last usage import):
+   4f2a9c1e7b3d5a60       412 / 1000        41%  plan starter      Acme Pty Ltd [INV-1001]
+   ```
+
+4. Save the report as a CSV file for Excel, and create a backup:
+
+   ```powershell
+   node admin/flicker-keys.js usage report --month 2027-01 --csv | Out-File -Encoding utf8 S:\Flicker\usage\usage-2027-01.csv
    node admin/flicker-keys.js backup --to E:\flicker-backups
    ```
-3. Open the CSV in Excel for invoicing. Importing the same file twice is harmless.
+
+If the same usage file is imported twice, the counts do not change.
 
 ## 12. Planned maintenance
 
-A restart deletes every unread secret. Restarts happen when you change an App Service setting, redeploy, scale, or when Azure maintains the platform. For work you plan, tell visitors in advance and stop new links being lost. Needs `MAINTENANCE_FILE` set (5b, 5c; local test: `$env:MAINTENANCE_FILE = "S:\Flicker\flicker-maintenance.json"`). The `maintenance` commands need no vault or passphrase.
+A restart deletes every unread secret. The application restarts when an app setting is changed, when a new version is deployed, when the App Service plan is scaled, and when Azure maintains the platform. A planned interruption can be announced to visitors in advance. New links are then given a lifetime that ends before the maintenance begins, so that none of them is lost.
 
-1. **Schedule** (times without a zone are your computer's local time; `now` and ISO times with `Z` or an offset also work; `--until`, when you expect to be back, is required because visitors see it):
+The setting `MAINTENANCE_FILE` must be configured (section 5). The `maintenance` commands require neither the vault nor the passphrase.
+
+### 12.1 Announcement
+
+1. Create the maintenance file:
+
    ```powershell
    node admin/flicker-keys.js maintenance schedule --from "2027-01-10 09:00" --until "2027-01-10 10:00" --note "Moving to a bigger server" --file S:\Flicker\flicker-maintenance.json
    ```
-2. **Put the file on the server** (Azure; Docker: `scp` it to `/srv/flicker-data/`; local test: nothing):
+
+   The option `--until` states the time at which the service is expected to return. It is required, because the website displays it to visitors. The note is optional and can contain up to 200 characters.
+
+   The times are in the time zone of the administrator's computer. A time with a time zone, such as `2027-01-10T09:00:00Z`, and the word `now` are also accepted. The maintenance must begin within one year and can last up to 30 days. The output repeats the times in local time and in UTC.
+
+2. Copy the file to the server. For App Service:
+
    ```powershell
    az webapp deploy --resource-group rg-flicker --name flicker-prod --type static --clean false --restart false --src-path S:\Flicker\flicker-maintenance.json --target-path /home/data/flicker-maintenance.json
    ```
-3. **Check:** the home page shows a banner with both times.
 
-| When | What visitors and callers see |
-| --- | --- |
-| Before the start | A banner with the times. Only lifetimes that end before the start are offered (web page and `GET /api/v1/limits`); longer ones are refused with a clear message |
-| Shortly before the start (less than the shortest lifetime) and during the window | Home page: "Flicker is under maintenance" (or "about to start"), down since, expected back, your note; HTTP 503 with `Retry-After`. API: 503 with the same times. Existing links still open until the server actually restarts. `/healthz` stays 200 |
-| After `--until` | Normal service, by itself |
+   For Docker:
 
-During the work (put the file on the server again after each):
+   ```powershell
+   scp S:\Flicker\flicker-maintenance.json admin@docker-host:flicker-maintenance.json
+   ssh admin@docker-host docker cp flicker-maintenance.json flicker:/data/flicker-maintenance.json
+   ```
+
+   A local test server reads the file from `S:\Flicker` directly.
+
+3. After 15 seconds, open the home page. It displays a notice with both times.
+
+### 12.2 Behaviour of the service
+
+| Time | Website | API |
+| --- | --- | --- |
+| Before the maintenance | A notice states the times. Only lifetimes that end before the start are offered | `GET /api/v1/limits` returns the times and the permitted lifetimes. A longer lifetime is refused with status 400 |
+| From 5 minutes before the start until the expected end | The home page states that maintenance is about to begin or is in progress, with the times and the note. It is returned with status 503. No new links can be created. Existing links can be opened until the application stops | New links are refused with status 503. The response contains the times and the header `Retry-After` |
+| After the expected end | Normal operation | Normal operation |
+
+The health check, `/healthz`, returns status 200 throughout. The website displays the times in the time zone of the visitor and in UTC.
+
+The maintenance page is served by the application. While the application is stopped or restarting, visitors see the error page of the hosting platform.
+
+### 12.3 Extension and early end
+
+To change the expected end:
 
 ```powershell
-node admin/flicker-keys.js maintenance extend --until "2027-01-10 11:30" --file S:\Flicker\flicker-maintenance.json   # running late
-node admin/flicker-keys.js maintenance end --file S:\Flicker\flicker-maintenance.json                                 # finished early or cancelled
+node admin/flicker-keys.js maintenance extend --until "2027-01-10 11:30" --file S:\Flicker\flicker-maintenance.json
+```
+
+To end the maintenance early or to cancel it:
+
+```powershell
+node admin/flicker-keys.js maintenance end --file S:\Flicker\flicker-maintenance.json
+```
+
+After either command, copy the file to the server again (section 12.1, step 2). To display the contents of the file:
+
+```powershell
 node admin/flicker-keys.js maintenance show --file S:\Flicker\flicker-maintenance.json
 ```
 
-Limits: the page is served by the app, so it shows only while the app runs. If you stop the app, or while it restarts, visitors see the host's own error page. Times are shown in each visitor's time zone (UTC is written next to them).
-
 ## 13. Troubleshooting
 
-| Symptom | Cause | Fix |
+| Message or symptom | Cause | Solution |
 | --- | --- | --- |
-| `404 {"error":"Not found"}` on `/api/v1/...` | The server has no keys loaded (API off) | Check `KEYS_FILE` is set where the server starts and the file exists; the log should say `KEYS_FILE: loaded N key(s)`. Local test: the `$env:` lines must be in the same window as `node server.js` |
-| `401 Invalid or missing API key` | This key is not in the loaded keys file, or Postman sends a different key | Check `FLICKER_API_KEY` in Postman; run `export --file` and put the file on the server; check the key is not revoked (`show <id>`) |
-| `401 API key has expired` | Past its `--expires` date | `update <id> --expires YYYY-MM-DD`, export, upload |
-| `429 Monthly quota for this API key reached` | Plan quota used this month | Wait for the 1st (UTC), or move the key to a larger plan (`update <id> --plan ...`), export, upload |
-| `429` straight away on several quick requests | Per-minute rate limit of the plan | Wait a minute, or raise `--rate` on the plan |
-| Log says `KEYS_FILE: ignored ... previous version stays in force` | The uploaded file is broken or not a keys file | Run `export --file` again and upload the new file; never edit it by hand except for the emergency revoke |
-| Startup error `Set either API_KEYS or KEYS_FILE, not both` | Both settings present | Remove `API_KEYS` (5a: `Remove-Item Env:API_KEYS`; Azure: `appsettings delete`) |
-| `Cannot find module ...\admin\flicker-keys.js` | Command run outside the repository folder | `cd S:\root\flicker` first |
-| `Could not open the vault: wrong passphrase` | Typing error, or a different vault | Try again; check `$env:FLICKER_VAULT` points at `S:\Flicker` |
-| `No vault at ...` | `FLICKER_VAULT` not set in this window | `$env:FLICKER_VAULT = "S:\Flicker"` |
-| `az webapp deploy` refused for `/home/data` | Not confirmed on a live app yet | Use the SSH fallback in 5b |
+| `404 {"error":"Not found"}` for addresses under `/api/v1/` | The server has loaded no API keys, and the API is disabled | Check that `KEYS_FILE` is set and that the file exists. The log must contain `KEYS_FILE: loaded` with at least one API key. For a local test server, set the variables in the window in which `node server.js` is run |
+| `401 Invalid or missing API key` | The API key is not in the loaded keys file, or the client sends a different one | Check the API key in the client. Check its status with `show <id>`. Export the keys file and copy it to the server |
+| `401 API key has expired` | The expiry date has passed | Renew the API key (section 7.5) |
+| `429 Monthly quota for this API key reached` | The quota of the plan has been used | Wait until the first day of the next month (UTC), or move the API key to another plan (section 7.5) |
+| Status 429 after several requests in quick succession | The rate limit of the plan has been reached | Wait one minute, or increase the value of `--rate` for the plan (section 7.6) |
+| `KEYS_FILE: ignored ... the previous version stays in force` | The keys file on the server is damaged or is not a keys file | Export the keys file and copy it to the server again |
+| `Set either API_KEYS or KEYS_FILE, not both` | Both settings are present | Remove `API_KEYS` (section 5.1 or section 5.2, step 2) |
+| `Cannot find module ...\admin\flicker-keys.js` | The command was run in another folder | Run `cd S:\root\flicker` and repeat the command |
+| `Could not open the vault: wrong passphrase` | The passphrase was typed incorrectly, or the vault is a different one | Repeat the command. Check the value of `$env:FLICKER_VAULT` |
+| `No vault at ...` | The variable `FLICKER_VAULT` is not set in this window | Prepare the window (section 3.2) |
+| The `az webapp deploy` command fails for a path under `/home/data` | The web app does not accept the upload | Copy the file through the SSH console (section 5.2) |
 
 ## 14. Command reference
 
+Every command begins with `node admin/flicker-keys.js`.
+
 | Command | Purpose |
 | --- | --- |
-| `init` | Create an empty vault |
-| `plan set NAME --rate N --quota N [--note TEXT] [--public yes\|no]` | Add or change a plan; public plans show on the API access page |
-| `plan list`, `plan remove NAME` | List or remove plans (a plan used by unrevoked keys cannot be removed) |
-| `create --label TEXT [--plan NAME] [--ref TEXT] [--expires YYYY-MM-DD]` | Issue a key (shown once) |
-| `update ID [--plan NAME\|none] [--expires DATE\|never] [--label TEXT] [--ref TEXT]` | Change a key's plan, expiry or details |
-| `list [--csv]`, `show ID` | See keys |
-| `revoke ID` | Stop a key |
-| `export [--file PATH]` | Print `API_KEYS` for all active keys, or write the keys file |
-| `maintenance schedule --from WHEN --until WHEN [--note TEXT]` | Plan a maintenance window (end required) |
-| `maintenance extend --until WHEN`, `maintenance end`, `maintenance show` | Change, end or check it (all take `--file PATH`; default `flicker-maintenance.json` in the current folder) |
-| `usage import FILE`, `usage report [--month YYYY-MM] [--csv]` | Usage and billing |
-| `backup --to FOLDER`, `verify` | Backups and checks |
-| `passphrase` | Change the vault passphrase |
+| `init` | Creates an empty vault |
+| `plan set NAME --rate N --quota N [--note TEXT] [--public yes\|no]` | Creates or changes a plan. The name consists of up to 32 lower-case letters, digits and hyphens. The rate is a number from 1 to 100,000. A quota of 0 means that the number of links is not limited |
+| `plan list` | Lists the plans |
+| `plan remove NAME` | Removes a plan. A plan to which an unrevoked API key is assigned cannot be removed |
+| `create --label TEXT [--plan NAME] [--ref TEXT] [--expires YYYY-MM-DD]` | Creates an API key and displays it once |
+| `update ID [--plan NAME\|none] [--expires YYYY-MM-DD\|never] [--label TEXT] [--ref TEXT]` | Changes the plan, expiry date, label or reference of an API key |
+| `list [--csv]` | Lists the API keys |
+| `show ID` | Displays the details of an API key |
+| `revoke ID` | Revokes an API key |
+| `export [--file PATH]` | Writes the keys file. Without `--file`, prints the value for `API_KEYS` |
+| `maintenance schedule --from WHEN --until WHEN [--note TEXT] [--file PATH]` | Creates a maintenance file |
+| `maintenance extend --until WHEN [--file PATH]` | Changes the expected end of the maintenance |
+| `maintenance end [--file PATH]` | Ends or cancels the maintenance |
+| `maintenance show [--file PATH]` | Displays the planned maintenance |
+| `usage import FILE` | Imports a usage file into the vault |
+| `usage report [--month YYYY-MM] [--csv]` | Displays the number of links created with each API key |
+| `backup --to FOLDER` | Writes a backup of the vault and checks it. The folder must not be the folder of the vault |
+| `verify` | Checks the vault |
+| `passphrase` | Changes the passphrase of the vault |
 
-Settings: `FLICKER_VAULT` (vault file or folder; default `~/.flicker/keys.vault`, Windows `%USERPROFILE%\.flicker\keys.vault`), `--vault` (same, per command), `FLICKER_VAULT_PASSPHRASE` (automation only; environment variables can be read by other local programs). The tool warns if the vault is inside a git repository.
+If `--file` is omitted from a `maintenance` command, the file `flicker-maintenance.json` in the current folder is used.
+
+| Setting | Purpose |
+| --- | --- |
+| `FLICKER_VAULT` | Path of the vault or of its folder. The default is `.flicker\keys.vault` in the user's profile folder on Windows, and `~/.flicker/keys.vault` on other systems |
+| `--vault PATH` | Path of the vault for a single command |
+| `FLICKER_VAULT_PASSPHRASE` | Passphrase for automated use. Other programs on the computer can read environment variables |
+
+The tool displays a warning if the vault is inside a Git repository.

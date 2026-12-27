@@ -2,27 +2,54 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for security problems.
+Please do not report security problems in a public issue.
 
-Report privately through GitHub: open the repository's **Security** tab and select **Report a vulnerability**. Include steps to reproduce and the impact you expect.
+To report a vulnerability privately, open the **Security** tab of this repository on GitHub and select **Report a vulnerability**. Describe the steps that reproduce the problem and its expected effect.
 
-You should receive an acknowledgement within 7 days. Please allow time for a fix before any public disclosure.
+You should receive an acknowledgement within 7 days. Please allow time for a correction before you publish any details.
 
 ## Scope
 
-In scope: the application code in this repository (`server.js`, `public/`), the API and its key handling, the offline key tool (`admin/`), the command-line tool and MCP server (`clients/`), the deployment workflow and the Dockerfile.
+This policy applies to the following components:
 
-Out of scope: denial of service by volume, findings that need a compromised device or browser extension, and reports from automated scanners without a demonstrated impact.
+- the web application (`server.js` and `public/`)
+- the API and the handling of API keys
+- the key tool (`admin/`)
+- the command-line tool and the MCP server (`clients/`)
+- the deployment workflow and the Dockerfile
 
-## Design notes for reviewers
+The following reports are outside the scope:
 
-- Secrets are encrypted in the browser with AES-256-GCM; the key is only in the URL fragment and is never sent to the server.
-- The server keeps ciphertext in memory only and deletes it on first read or expiry.
-- The optional API (`/api/v1`) is create-only and accepts only client-side ciphertext. API keys are issued offline (`admin/flicker-keys.js`); the server holds only SHA-256 fingerprints. Reference: docs/api.md.
-- Keys file (`KEYS_FILE`) and maintenance file (`MAINTENANCE_FILE`): written by the offline tool, uploaded by the operator, checked every few seconds (time and size), capped at 1 MB and strictly validated; an invalid file is ignored (last good version kept) and log messages never echo the content. The keys file holds the same fingerprint entries as `API_KEYS` plus plans marked public; no keys or customer details. Maintenance only pauses creation and never blocks reading existing links or the health check.
-- Optional API access page (`API_ACCESS_PAGE`, off by default): static form, no inline script, same strict CSP (`form-action 'none'`); the script only builds a `mailto:` link to `CONTACT_EMAIL` and makes no network requests. Plan names and notes are HTML-escaped.
-- Plans and usage: each key's rate limit and monthly quota come from its `API_KEYS` or keys file entry. With `USAGE_FILE` set, the server saves links-created counts per key id per month (no keys, fingerprints, addresses, times or content; owner-only file, atomic writes, 13 months kept). The offline tool imports that file; it never connects to the server. Administrator guide: docs/key-management.md.
-- The key tool reads the vault passphrase in raw terminal mode and echoes nothing, including on backspace and line redraws.
-- The MCP server and command-line tool run on the user's machine, encrypt locally, require HTTPS and never follow redirects. The MCP server has no tool that reveals secrets, and text from the site is reduced to one short plain line before it reaches the AI model.
-- The footer's support link (`SUPPORT_URL`, https only, validated at startup and HTML-escaped) is a plain `target="_blank" rel="noopener noreferrer"` link; the page loads nothing from that site and the CSP has no exception for it.
-- See README.md for the full list of controls and the test suite that covers them.
+- denial of service caused by the volume of traffic
+- problems that require a compromised device or browser extension
+- results of automated scanners without a demonstrated effect
+
+## Notes for reviewers
+
+The security measures and the automated tests are listed in [README.md](README.md). The following notes describe details that are relevant to a review.
+
+### Web application
+
+- The browser encrypts each secret with AES-256-GCM. The decryption key is contained only in the fragment of the link, which browsers do not send to the server.
+- The server holds the ciphertext in memory only. It deletes the ciphertext when the secret is first read or when it expires.
+- The address of the support link in the footer (`SUPPORT_URL`) must use HTTPS. The server checks the address at startup and escapes it in the page. The link opens in a new window with `rel="noopener noreferrer"`. The page loads nothing from this address, and the Content-Security-Policy contains no exception for it.
+- The API access page is disabled by default (`API_ACCESS_PAGE`). It is a static form without inline scripts. The same Content-Security-Policy applies to it, including `form-action 'none'`. Its script composes a `mailto:` link to `CONTACT_EMAIL` and sends no network requests. The names and notes of plans are escaped.
+
+### API and API keys
+
+- The API (`/api/v1/`) creates secrets but provides no means of reading them. It accepts only ciphertext.
+- API keys are created with an offline tool, `admin/flicker-keys.js`. The server holds only their SHA-256 fingerprints.
+- The rate limit and the monthly quota of an API key are part of its entry in the keys file or in `API_KEYS`.
+- If `USAGE_FILE` is set, the server records the number of links created with each API key in each month. The usage file contains no API keys, fingerprints, addresses, times or contents of secrets. Only the account under which the server runs can read it. The file is replaced atomically and covers 13 months. The key tool imports a downloaded copy and never connects to the server.
+
+### Keys file and maintenance file
+
+- The key tool writes both files, and the administrator copies them to the server. The keys file contains the same entries as `API_KEYS`, together with the plans that are marked as public. It contains no usable API keys and no customer details.
+- The server checks the time and size of both files every 15 seconds by default. It ignores a file that is larger than 1 MB or fails validation, and the last valid version remains in force. The log states the reason. If the file is not valid JSON, the message quotes a few characters of it.
+- Planned maintenance prevents only the creation of secrets. Existing links can be opened, and the health check continues to succeed.
+
+### Tools on the user's computer
+
+- The key tool reads the passphrase of the vault in raw terminal mode and displays nothing while it is typed, including when characters are deleted.
+- The command-line tool and the MCP server encrypt the text locally, require HTTPS and do not follow redirects.
+- The MCP server provides no tool that reveals secrets. Text received from the site is reduced to a short line of plain text before it is passed to the AI model.

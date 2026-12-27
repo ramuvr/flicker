@@ -1,72 +1,171 @@
 # Command-line tool and MCP server
 
-Both run on **your own computer**, not on the web server. They encrypt the secret locally and send only ciphertext to the site's [create-only API](../docs/api.md); the decryption key stays in the link. Both need two settings:
+The command-line tool and the MCP server create Flicker links from your own computer. Both encrypt the text locally and send only the encrypted text to the [API](../docs/api.md) of the site. The decryption key is contained only in the link.
 
-| Setting | Value |
+## Contents
+
+- [Requirements](#requirements)
+- [Command-line tool](#command-line-tool)
+- [MCP server](#mcp-server)
+- [Planned maintenance](#planned-maintenance)
+- [Security](#security)
+
+## Requirements
+
+- Node.js 22 or later. Node.js 26 is recommended.
+- A copy of this repository, which you create with the following command:
+
+  ```bash
+  git clone https://github.com/ramuvr/flicker.git
+  ```
+
+- The address of the site and an API key, which the administrator of the site issues. If the footer of the site contains the link **API access**, the page to which it leads helps you to compose a request by email.
+
+Both programs read their settings from environment variables:
+
+| Variable | Value |
 | --- | --- |
-| `FLICKER_URL` | The site address, e.g. `https://secrets.example.com` (HTTPS required; `http://localhost` allowed for testing) |
-| `FLICKER_API_KEY` | An API key from the site's administrator (`fk_...`) |
+| `FLICKER_URL` | Address of the site, for example `https://secrets.example.com`. HTTPS is required, except for `http://localhost` |
+| `FLICKER_API_KEY` | Your API key, for example `fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk` |
 
-If the site shows an "API access" link in its footer, request a key there (it opens a ready-made email to the administrator). During planned maintenance the site refuses new links with a message giving the expected end time; shortly before it, only expiries that end before the maintenance starts are accepted (choose a shorter `--expires`).
+Do not store the API key in a script or in the repository. Load it from a password manager or, in an automated process, from the secret store of the system.
 
-Requires Node.js 22 or later (26 recommended). From the repository folder:
+## Command-line tool
+
+Run the commands in the folder of the repository. The command-line tool requires no further packages.
+
+### Settings
+
+In PowerShell:
+
+```powershell
+$env:FLICKER_URL = "https://secrets.example.com"
+$env:FLICKER_API_KEY = "fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
+```
+
+In the terminal of macOS or Linux:
+
+```bash
+export FLICKER_URL="https://secrets.example.com"
+export FLICKER_API_KEY="fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
+```
+
+The variables apply only to the current window.
+
+### Creation of a link
+
+```bash
+node clients/cli/flicker.js create --expires 1h
+```
+
+Type or paste the text. Then press Ctrl+Z and Enter on Windows, or Ctrl+D on macOS and Linux. The tool displays the link:
+
+```text
+https://secrets.example.com/s/TTM1JPEwRrn06RBjG74vjg#ezkGdqzpydfJFLF9Erbg8SZER0j6txjKn7qxU4xXjDo
+One-time link created; it expires 2027-01-10T09:00:00.000Z or when first opened.
+```
+
+The text can also be taken from a variable or a file. In PowerShell:
+
+```powershell
+$env:DB_PASSWORD | node clients/cli/flicker.js create --expires 1h
+Get-Content -Raw secret.txt | node clients/cli/flicker.js create --expires 1h
+```
+
+In the terminal of macOS or Linux:
+
+```bash
+printf '%s' "$DB_PASSWORD" | node clients/cli/flicker.js create --expires 1h
+node clients/cli/flicker.js create --expires 1h < secret.txt
+```
+
+PowerShell adds a line break to the end of the text. Windows PowerShell 5.1 also replaces characters that are not part of the ASCII character set, such as accented letters, with question marks. To prevent this, run the following command once in the window:
+
+```powershell
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+```
+
+The tool does not accept the text as an argument, because arguments are recorded in the command history and are visible in the list of processes. The link is written to the standard output, and all other messages are written to the standard error output.
+
+### Lifetimes
+
+The option `--expires` accepts the values `5m`, `30m`, `1h`, `4h`, `12h` and `24h`, and, if the site permits them, `3d` and `7d`. Without this option, the lifetime is 24 hours.
+
+### Display of the usage
+
+```bash
+node clients/cli/flicker.js usage
+```
+
+The tool displays the number of links created in the current month, the remaining quota, the rate limit and the expiry date of the API key:
+
+```text
+2027-01: 412 links created (588 of 1000 left); rate limit 30/min; key expires 2027-12-31
+```
+
+## MCP server
+
+The MCP server enables an AI assistant to create links. It provides a single tool, `create_secret_link`, with the parameters `text` and `expires_in`. It provides no tool for opening links, so the text of an existing link cannot enter a conversation through it.
+
+A text that you ask the assistant to place in a link has already been transmitted to the assistant and its provider. The MCP server protects the text on its way to the recipient, but not within the conversation.
+
+### Installation
+
+Install the required packages once, in the folder of the repository:
 
 ```bash
 npm ci --prefix clients
 ```
 
-## Command-line tool
-
-```bash
-export FLICKER_URL=https://secrets.example.com
-export FLICKER_API_KEY=fk_...            # better: load it from your password manager or CI secret store
-printf '%s' "$DB_PASSWORD" | node clients/cli/flicker.js create --expires 1h
-```
-
-- Reads the secret from standard input, never from the command line, so it does not land in shell history or the process list. Typed interactively, finish with Ctrl-D.
-- Prints the link on standard output; status messages go to standard error.
-- `--expires`: `5m`, `30m`, `1h`, `4h`, `12h`, `24h` (default), and `3d` or `7d` if the server allows them.
-- `node clients/cli/flicker.js usage` shows this month's links created, the monthly quota left (if your plan has one), your rate limit and when your key expires.
-
-## MCP server (for AI assistants)
-
-Offers one tool, `create_secret_link(text, expires_in)`. There is **no tool to open or reveal links**, so a revealed secret can never be pulled into an AI conversation through it. Note that whatever text you ask the assistant to turn into a link has already been seen by the assistant and its provider; the server protects the link, not the conversation.
-
 ### Claude Code
 
+Run the following command. Replace the address, the API key and the path of the repository with your own values. On Windows, write the path in the form `S:/root/flicker/clients/mcp/server.js`.
+
 ```bash
-claude mcp add --env FLICKER_URL=https://secrets.example.com --env FLICKER_API_KEY=fk_... \
-  --transport stdio flicker -- node /absolute/path/to/flicker/clients/mcp/server.js
+claude mcp add --env FLICKER_URL=https://secrets.example.com --env FLICKER_API_KEY=fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk --transport stdio flicker -- node /opt/flicker/clients/mcp/server.js
 ```
 
-([Claude Code MCP docs](https://code.claude.com/docs/en/mcp))
+To check the connection, run `claude mcp list`. Further information is available in the [documentation of Claude Code](https://code.claude.com/docs/en/mcp).
 
 ### Claude Desktop
 
-Add to `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`), then restart Claude Desktop:
+1. Open the file `claude_desktop_config.json`. On Windows, it is in the folder `%APPDATA%\Claude\`, and on macOS in the folder `~/Library/Application Support/Claude/`.
+2. Add the following entry. Replace the path, the address and the API key with your own values.
 
-```json
-{
-  "mcpServers": {
-    "flicker": {
-      "command": "node",
-      "args": ["/absolute/path/to/flicker/clients/mcp/server.js"],
-      "env": {
-        "FLICKER_URL": "https://secrets.example.com",
-        "FLICKER_API_KEY": "fk_..."
-      }
-    }
-  }
-}
-```
+   ```json
+   {
+     "mcpServers": {
+       "flicker": {
+         "command": "node",
+         "args": ["S:/root/flicker/clients/mcp/server.js"],
+         "env": {
+           "FLICKER_URL": "https://secrets.example.com",
+           "FLICKER_API_KEY": "fk_4f2a9c1e7b3d5a60_Qm9yZ2V0LXRoaXMtaXMtYS1zYW1wbGUta2V5LW9ubHk"
+         }
+       }
+     }
+   }
+   ```
 
-([MCP debugging and configuration docs](https://modelcontextprotocol.io/docs/2026-07-28/tools/debugging))
+3. Restart Claude Desktop.
 
-### Security notes
+Further information is available in the [MCP documentation](https://modelcontextprotocol.io/docs/2026-07-28/tools/debugging).
 
-- The API key lives only in the client's configuration, never in tool arguments or output. Treat that configuration file as secret.
-- The server refuses to start with a non-HTTPS address or a malformed key.
-- Requests never follow redirects, so the ciphertext is never resent to another address.
-- Messages from the site are reduced to one short line of plain text before they are returned, so a compromised or misconfigured site cannot feed long instructions to the AI model.
-- Keep your assistant's approval prompt on for `create_secret_link` rather than allowing it automatically. Text an assistant reads (a web page, a document, an email) can try to instruct it to put sensitive data into a link; an approval prompt lets you see each call first.
-- If a key leaks, ask the administrator to revoke it (`admin/flicker-keys.js revoke <id>`).
+## Planned maintenance
+
+During planned maintenance, the site refuses to create links, and the programs display the time at which the service is expected to return. Before the maintenance, the site accepts only lifetimes that end before the maintenance begins. In this case, choose a shorter lifetime.
+
+## Security
+
+The programs apply the following measures:
+
+- They do not start with an address that does not use HTTPS or with an API key of the wrong form.
+- They do not follow redirects. The encrypted text is therefore never sent to another address.
+- They reduce messages from the site to a short line of plain text before they display them or pass them to the assistant. A site that has been compromised cannot send extensive instructions to an AI model in this way.
+- The MCP server never includes the API key in the arguments or results of the tool.
+
+The following recommendations apply to their use:
+
+- Treat the configuration file of the MCP client as confidential, because it contains the API key.
+- Keep the confirmation prompt of the assistant enabled for `create_secret_link`. A web page, document or email that the assistant reads can contain instructions to place confidential data in a link. The prompt enables you to check every call.
+- If the API key has been disclosed, ask the administrator of the site to revoke it.

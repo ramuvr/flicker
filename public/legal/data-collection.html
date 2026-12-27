@@ -12,58 +12,58 @@
   <main class="legal">
     <h1>Data Collection Policy</h1>
     <p class="muted">Effective date: {{EFFECTIVE_DATE}}</p>
-    <p>This page lists every piece of information the service handles, where it is kept and for how long. It supplements the <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>. Operator: {{OPERATOR_NAME}}.</p>
+    <p>This page lists all information that the service processes, the place where it is kept, and the time for which it is kept. It supplements the <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>. Operator: {{OPERATOR_NAME}}.</p>
 
-    <h2>1. Data the service handles</h2>
+    <h2>1. Data that the service processes</h2>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th scope="col">Data</th><th scope="col">Purpose</th><th scope="col">Where</th><th scope="col">Kept for</th></tr>
+          <tr><th scope="col">Data</th><th scope="col">Purpose</th><th scope="col">Location</th><th scope="col">Retention</th></tr>
         </thead>
         <tbody>
-          <tr><td>Encrypted secret (up to about 256 KB)</td><td>Deliver the secret to the recipient</td><td>Server memory only (never disk)</td><td>Until first view or the expiry the sender chose ({{TTL_RANGE}}; {{TTL_DEFAULT}} unless changed), whichever is first. Also erased if the server restarts.</td></tr>
-          <tr><td>Random link ID (128-bit)</td><td>Find the encrypted secret</td><td>Server memory only</td><td>Same as the secret</td></tr>
-          <tr><td>Expiry time</td><td>Delete the secret on time</td><td>Server memory only</td><td>Same as the secret</td></tr>
-          <tr><td>IP address (IPv6: first 64 bits) and request count</td><td>Rate limiting to prevent abuse</td><td>Server memory only</td><td>About 1 to 2 minutes</td></tr>
-          <tr><td>Bot check: random challenge ID (no personal data)</td><td>Stop a solved check being reused to create more secrets</td><td>Server memory only</td><td>Up to {{CHALLENGE_LIFETIME}}</td></tr>
-          <tr><td>API only: API key ID and request count</td><td>Per-key rate limiting (keys are issued by us; the server holds only a fingerprint of each key)</td><td>Server memory only</td><td>About 1 to 2 minutes</td></tr>
-          <tr><td>API only: number of links created per API key ID, per calendar month</td><td>Apply each plan's monthly limit; usage figures for billing</td><td>Server disk (key ID and count only, no content, addresses or times)</td><td>The current month and the 12 before it</td></tr>
-          <tr><td>API customers only: the name or company and order reference you gave us, your plan, key dates and imported monthly counts</td><td>Know which key belongs to which customer; billing, renewals and revocation</td><td>Our offline, encrypted key records (never on the web server)</td><td>While you are a customer and as long as our accounting obligations require</td></tr>
-          <tr><td>API key requests you send us: what you write, typically name, email address, organisation, plan, term, expected volume and purpose</td><td>Reply to the request; provide and bill the key if you go ahead</td><td>Our email (the request page stores nothing and sends nothing to the web server; it opens an email in your own email app)</td><td>Until no longer needed for the request, the key or our legal and accounting obligations</td></tr>
-          <tr><td>API only: count of failed API sign-ins per IP address</td><td>Stop key-guessing attacks</td><td>Server memory only</td><td>About 1 to 2 minutes</td></tr>
-          <tr><td>Connection data handled by the hosting provider</td><td>Delivering traffic, network security</td><td>{{HOSTING}}</td><td>Per the provider's terms; any platform access logs we enable: up to {{LOG_RETENTION}}</td></tr>
+          <tr><td>Encrypted text (up to about 256 KB)</td><td>Delivery of the secret to the recipient</td><td>Memory of the server only (never disk)</td><td>Until the secret is first viewed or reaches the expiry time that the sender chose ({{TTL_RANGE}}; {{TTL_DEFAULT}} unless changed), whichever comes first. The text is also deleted if the server restarts.</td></tr>
+          <tr><td>Random link ID (128 bits)</td><td>Identification of the encrypted text</td><td>Memory of the server only</td><td>Same as the encrypted text</td></tr>
+          <tr><td>Expiry time</td><td>Deletion of the secret at the chosen time</td><td>Memory of the server only</td><td>Same as the encrypted text</td></tr>
+          <tr><td>IP address (for IPv6, the first 64 bits) and number of requests</td><td>Limitation of the rate of requests to prevent abuse</td><td>Memory of the server only</td><td>About 1 to 2 minutes</td></tr>
+          <tr><td>Bot check: random ID of the challenge (no personal data)</td><td>Prevention of the repeated use of a solved challenge to create more secrets</td><td>Memory of the server only</td><td>Up to {{CHALLENGE_LIFETIME}}</td></tr>
+          <tr><td>API only: ID of the API key and number of requests</td><td>Rate limit for each key. We issue the keys, and the server holds only a fingerprint of each key</td><td>Memory of the server only</td><td>About 1 to 2 minutes</td></tr>
+          <tr><td>API only: number of links created per API key ID, per calendar month</td><td>Application of the monthly limit of each plan, and usage figures for billing</td><td>Disk of the server (ID of the key and number only; no contents, addresses or times)</td><td>The current month and the 12 months before it</td></tr>
+          <tr><td>API customers only: the name or company and the order reference that you gave us, your plan, the dates of the key and the imported monthly numbers</td><td>Assignment of keys to customers, billing, renewal and revocation</td><td>Our offline, encrypted key records (never on the web server)</td><td>While you are a customer, and for as long as our accounting obligations require</td></tr>
+          <tr><td>API key requests you send us: the information that you provide, typically name, email address, organisation, plan, period, expected volume and purpose</td><td>Reply to the request and, if you proceed, provision and billing of the key</td><td>Our email. The request page stores nothing and sends nothing to the web server. It opens an email in your own email application</td><td>Until the information is no longer needed for the request, the key or our legal and accounting obligations</td></tr>
+          <tr><td>API only: number of failed sign-ins for each IP address</td><td>Prevention of attempts to guess keys</td><td>Memory of the server only</td><td>About 1 to 2 minutes</td></tr>
+          <tr><td>Connection data processed by the hosting provider</td><td>Delivery of traffic and security of the network</td><td>{{HOSTING}}</td><td>According to the terms of the provider. Access logs of the platform, if we enable them, are kept for up to {{LOG_RETENTION}}</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2>2. Data the service never receives or stores</h2>
+    <h2>2. Data that the service never receives or stores</h2>
     <ul>
       <li>Your secret in readable form, or the decryption key (the part of the link after <code>#</code>).</li>
-      <li>Names, email addresses, phone numbers, accounts or passwords (API customers: the customer name and order reference stay in our offline records, not on the web server; API key requests reach us by email, never through the web server).</li>
+      <li>Names, email addresses, telephone numbers, accounts or passwords. The name and order reference of an API customer remain in our offline records and are not held on the web server. Requests for API keys reach us by email and never through the web server.</li>
       <li>Cookies, local storage, tracking pixels, analytics or advertising identifiers.</li>
-      <li>Third-party scripts, fonts or embeds that could collect data about you.</li>
-      <li>Application request logs.</li>
-      <li>Mouse movements, keystrokes or other behavioural data. The bot check is a calculation your browser performs; its interaction tracking feature is switched off.</li>
+      <li>Scripts, fonts or embedded content from third parties that could collect data about you.</li>
+      <li>Request logs of the application.</li>
+      <li>Mouse movements, keystrokes or other behavioural data. The bot check is a calculation that your browser performs. Its function for tracking interactions is switched off.</li>
     </ul>
 
     <h2>3. Bot check</h2>
-    <p>When you create a secret, your browser downloads a signed challenge from our server and spends a second or two solving it in the background (ALTCHA proof-of-work). The answer is sent with your encrypted secret and checked by our server. This makes it slow and costly for automated software to create secrets in bulk. All ALTCHA code is served from our own server; no data goes to ALTCHA or any other third party.</p>
+    <p>When you create a secret, your browser downloads a signed challenge from our server and solves it in the background, which takes about one to two seconds (ALTCHA proof of work). The answer is sent with the encrypted text and checked by our server. The check makes it slow and costly for automated software to create large numbers of secrets. All ALTCHA code is served from our own server. No data is sent to ALTCHA or to any other third party.</p>
 
-    <h2>3a. Links to other websites</h2>
-    <p>The page may show a link to another website, such as a "Buy me a coffee" donation page. Nothing is loaded from that site and no data is sent to it unless you select the link; it opens in a new window without our page's address. Whatever that site collects is covered by its own policies.</p>
+    <h2>4. Links to other websites</h2>
+    <p>The page may contain a link to another website, such as a "Buy me a coffee" donation page. Nothing is loaded from that website, and no data is sent to it, unless you select the link. The link opens in a new window, and the address of our page is not transmitted. The policies of that website apply to any data that it collects.</p>
 
-    <h2>4. Data in your browser</h2>
-    <p>Your text and the key exist in your browser's memory while the page is open. The key is removed from the address bar and history as soon as a link is opened. If you copy a secret or link to your clipboard, it stays there until you replace it; the service cannot clear it for you.</p>
+    <h2>5. Data in your browser</h2>
+    <p>Your text and the decryption key are held in the memory of your browser while the page is open. The key is removed from the address bar and the browser history as soon as a link is opened. If you copy a secret or a link to the clipboard, it remains there until you replace it. The service cannot remove it for you.</p>
 
-    <h2>5. Deletion</h2>
+    <h2>6. Deletion</h2>
     <ul>
-      <li>Automatic: on first view, on expiry, or when the server restarts.</li>
-      <li>Manual: open your own link and select Reveal to destroy it before the recipient does.</li>
-      <li>Expired items are removed from memory within about one minute of expiry and are never returned after expiry.</li>
+      <li>Automatic deletion takes place when the secret is first viewed, when it expires, or when the server restarts.</li>
+      <li>You can delete a secret yourself if you open your own link and select <strong>Reveal secret</strong> before the recipient does.</li>
+      <li>Expired secrets are removed from memory within about one minute and are never returned after their expiry.</li>
     </ul>
 
-    <h2>6. Contact</h2>
-    <p>Questions about this policy: {{CONTACT}}.</p>
+    <h2>7. Contact</h2>
+    <p>Please send questions about this policy to {{CONTACT}}.</p>
   </main>
 </body>
 </html>
