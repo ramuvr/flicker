@@ -240,6 +240,10 @@ test('security headers are present on pages, API and errors', async () => {
     assert.strictEqual(h.get('x-frame-options'), 'DENY');
     assert.strictEqual(h.get('cross-origin-opener-policy'), 'same-origin');
     assert.ok(h.get('strict-transport-security'));
+    const policy = h.get('permissions-policy').split(', ');
+    for (const entry of ['camera=()', 'microphone=()', 'geolocation=()', 'payment=()', 'usb=()']) assert.ok(policy.includes(entry), entry);
+    // Chromium does not recognise this entry and reports it in the console of every page.
+    assert.ok(!h.get('permissions-policy').includes('interest-cohort'), 'no interest-cohort');
     assert.strictEqual(h.get('set-cookie'), null, 'no cookies');
     assert.strictEqual(h.get('x-powered-by'), null);
   }
