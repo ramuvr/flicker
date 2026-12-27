@@ -187,7 +187,28 @@ The application checks every setting when it starts. If a value is invalid, the 
 | `POLICY_EFFECTIVE_DATE` | Highlighted placeholder | Text | Date displayed at the beginning of each policy, for example `10 January 2027` |
 | `HOSTING_PROVIDER` | Microsoft Azure | Text | Hosting provider named in the policies, with the region if relevant, for example `Microsoft Azure (Australia East)` |
 | `LOG_RETENTION` | 30 days | Text | Period for which you undertake to keep platform access logs, if you enable them |
-| `SUPPORT_URL` | `https://buymeacoffee.com/ramuv` | HTTPS address, or `none` | Target of the "Buy me a coffee" link in the footer. The value `none` removes the link. The page loads nothing from this address |
+| `SUPPORT_URL` | Not set | HTTPS address, for example `https://buymeacoffee.com/your-name` | Address of the donation page to which the [donation button](#donation-button) leads. Without an address, or with the value `none`, the button is not displayed. The page loads nothing from this address |
+
+### Donation button
+
+The page can display a "Buy me a coffee" button next to the theme button. The button is off by default and is displayed when `SUPPORT_URL` contains the address of a donation page. In the following examples, replace `your-name` with the name of your own page.
+
+On your own computer, enter the following commands in PowerShell:
+
+```powershell
+$env:SUPPORT_URL = "https://buymeacoffee.com/your-name"
+npm start
+```
+
+On Linux and macOS, enter the setting and the command in one line:
+
+```bash
+SUPPORT_URL=https://buymeacoffee.com/your-name npm start
+```
+
+In Docker, add the option `--env SUPPORT_URL=https://buymeacoffee.com/your-name` to the `docker run` command. For App Service, the commands are given in [section 2 of the deployment checklist](DEPLOYMENT-CHECKLIST.md#2-app-settings).
+
+To switch the button off again, remove the setting and restart the application. In PowerShell, the command `Remove-Item Env:SUPPORT_URL` removes the setting.
 
 ### Secrets and limits
 
@@ -262,7 +283,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 95 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 96 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -284,7 +305,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | HTTPS enforcement | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME` |
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |
-| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; donation link; theme button |
+| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |
 | Configuration and health | Invalid settings; messages that never repeat `API_KEYS`; valid settings; health endpoint |
 | Lifetimes | Lifetimes on offer; acceptance of each; statement in the policy pages; maximum set by the operator |

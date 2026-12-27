@@ -74,10 +74,8 @@ The settings can be entered with the following commands or in the Azure portal u
 - [ ] Enter the details for the policy pages:
 
   ```powershell
-  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings "OPERATOR_NAME=Example Pty Ltd" CONTACT_EMAIL=privacy@example.com "JURISDICTION=New South Wales, Australia" "POLICY_EFFECTIVE_DATE=10 January 2027" SUPPORT_URL=none
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings "OPERATOR_NAME=Example Pty Ltd" CONTACT_EMAIL=privacy@example.com "JURISDICTION=New South Wales, Australia" "POLICY_EFFECTIVE_DATE=10 January 2027"
   ```
-
-  `SUPPORT_URL` is the address of the "Buy me a coffee" link in the footer. The value `none` removes the link.
 
 - [ ] Generate a random value for the signature of the bot check:
 
@@ -97,6 +95,18 @@ The settings can be entered with the following commands or in the Azure portal u
 
   ```powershell
   az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings MAX_SECRET_TTL_HOURS=168
+  ```
+
+- [ ] If the site is to display a "Buy me a coffee" button next to the theme button, enter the address of your donation page. The button is off by default:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings SUPPORT_URL=https://buymeacoffee.com/your-name
+  ```
+
+  To switch the button off again, delete the setting:
+
+  ```powershell
+  az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names SUPPORT_URL
   ```
 
 The remaining settings can normally keep their default values. They are described in the [README](README.md#configuration).
@@ -242,6 +252,7 @@ If the workflow run fails, the following table describes the most likely causes.
   | Send a link with Microsoft Teams, Slack or Outlook, and then open it | The secret can be viewed. The link preview has not deleted it |
   | Open `http://secrets.example.com/` | The browser is redirected to `https://secrets.example.com/` |
   | Select the theme button in the upper bar, and then reload the page | The page changes between the light and the dark theme. After it has been reloaded, it follows the setting of the device again |
+  | If `SUPPORT_URL` is set, select **Buy me a coffee** in the upper bar | Your donation page opens in a new tab |
   | Select each policy in the footer | The policy opens in a new tab. It contains your details and no text such as "not configured" |
   | Open the list **Link expires after** | The list extends from 5 minutes to the maximum that you have set, and 24 hours is selected |
   | Leave the home page open for more than 10 minutes, enter a text, and select **Create link** | The link is created without an error message |

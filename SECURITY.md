@@ -32,7 +32,7 @@ The security measures and the automated tests are listed in [README.md](README.m
 
 - The browser encrypts each secret with AES-256-GCM. The decryption key is contained only in the fragment of the link, which browsers do not send to the server.
 - The server holds the ciphertext in memory only. It deletes the ciphertext when the secret is first read or when it expires.
-- The address of the support link in the footer (`SUPPORT_URL`) must use HTTPS. The server checks the address at startup and escapes it in the page. The link opens in a new window with `rel="noopener noreferrer"`. The page loads nothing from this address, and the Content-Security-Policy contains no exception for it.
+- The donation button is disabled by default. It is an ordinary link to the address in `SUPPORT_URL`, which must use HTTPS. The server checks the address at startup and escapes it in the page. The link opens in a new window with `rel="noopener noreferrer"`. The icon is part of the page. The page loads nothing from the address, and the Content-Security-Policy contains no exception for it.
 - The API access page is disabled by default (`API_ACCESS_PAGE`). It is a static form without inline scripts. The same Content-Security-Policy applies to it, including `form-action 'none'`. Its script composes a `mailto:` link to `CONTACT_EMAIL` and sends no network requests. The names and notes of plans are escaped.
 
 ### API and API keys
