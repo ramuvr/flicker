@@ -134,6 +134,8 @@ The app listens on the `PORT` environment variable, which App Service sets autom
 
 `.github/workflows/deploy-azure.yml` runs the tests on every push and pull request, and deploys to Azure App Service when `main` changes. Authentication uses OpenID Connect (short-lived tokens; no Azure password stored in GitHub).
 
+On a public repository anyone can see this workflow and its run logs. There is no Azure password in them to leak, and pull requests from forks get no secrets. What protects production is a few GitHub settings: only `main` can deploy, each deploy waits for your approval, and workflow runs from outside contributors need approval. Set them before you connect Azure: [DEPLOYMENT-CHECKLIST.md, section 3a](DEPLOYMENT-CHECKLIST.md#3a-lock-down-production).
+
 The deploy job ships a minimal package (`server.js`, `public/`, `package*.json` and production dependencies only), then smoke-tests the live app: `/healthz`, the home page, a policy page, the Content-Security-Policy header and a signed bot-check challenge. The run fails if any check fails. Until the `AZURE_WEBAPP_NAME` variable is set, the deploy job is skipped.
 
 One-time setup:
@@ -141,7 +143,7 @@ One-time setup:
 1. Push this folder to a GitHub repo (the folder contents at the repo root).
 2. Create the App Service app once (portal, or `az webapp up` above).
 3. Easiest route: in the Azure portal open the app > **Deployment Center** > Source **GitHub** > pick repo/branch > Authentication **User-assigned identity**. Azure creates the identity and the GitHub secrets for you, and commits its own workflow file. If you use this route, delete `deploy-azure.yml` so you do not have two pipelines.
-4. Manual route (keeps this workflow file): create an Entra app registration or user-assigned managed identity with a federated credential for your repo (entity type **Environment**, name `production`, to match the workflow), grant it the Website Contributor role on the app, then in GitHub **Settings > Secrets and variables > Actions** add:
+4. Manual route (keeps this workflow file): create an Entra app registration or user-assigned managed identity with a federated credential for your repo (entity type **Environment**, name `production`, to match the workflow), grant it the Website Contributor role on the app only (not the resource group or subscription), then in GitHub **Settings > Secrets and variables > Actions** add:
    - Secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
    - Variable: `AZURE_WEBAPP_NAME` (your app name)
 

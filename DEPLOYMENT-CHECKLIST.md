@@ -37,13 +37,26 @@ On **your own computer**, from the repository folder. Full guide: [docs/key-mana
 
 ## 3. Connect GitHub to Azure
 
+On a public repository anyone can see the workflow file and its run logs. No Azure password is stored, and pull requests from forks get no secrets, so that is not a risk in itself. The settings in 3a are what protect production. Do them first: the last step of 3b turns deployments on.
+
+### 3a. Lock down production
+
+In GitHub, on the repository's **Settings** tab:
+
+- [ ] **Environments** > `production` (not listed: **New environment**, name `production`, **Configure environment**) > **Deployment branches and tags**: choose **Selected branches and tags**, then **Add deployment branch or tag rule** > Ref type **Branch**, name `main` > **Add rule**. Expected: "1 branch and 0 tags allowed". Only `main` can then deploy.
+- [ ] Same page: tick **Required reviewers**, add yourself, leave **Prevent self-review** unticked (ticked, you could not approve your own merges), then **Save protection rules**. Every merge to `main` starts a deploy, documentation-only merges included, and a deploy restarts the app and deletes unread secrets. With a reviewer the deploy waits for you: Actions > the run > **Review deployments** > `production` > **Approve and deploy**. After 30 days without approval it fails.
+- [ ] **Actions** > **General** > **Approval for running fork pull request workflows from contributors**: choose **Require approval for all external contributors**, then **Save**. The other two options stop asking once a person has had one pull request merged.
+- [ ] **Collaborators**: only people you trust with production are listed. Anyone with write access can change the workflow.
+
+### 3b. Connect
+
 - [ ] Create a user-assigned managed identity (or app registration) with a federated credential for `ramuvr/flicker`, entity type **Environment**, name `production`.
-- [ ] Grant it the **Website Contributor** role on the web app.
-- [ ] GitHub > Settings > Secrets and variables > Actions: secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`; variable `AZURE_WEBAPP_NAME`.
+- [ ] Grant it the **Website Contributor** role on the web app only, not on the resource group or subscription.
+- [ ] GitHub > Settings > Secrets and variables > Actions: secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`; variable `AZURE_WEBAPP_NAME`. From now on every merge to `main` starts a deploy.
 
 ## 4. First deployment
 
-- [ ] Merge a pull request to `main` (or re-run the latest "Test and deploy" workflow).
+- [ ] Merge a pull request to `main` (or re-run the latest "Test and deploy" workflow), then approve the deploy if you set a required reviewer (3a).
 - [ ] The run must be green, including **Smoke test the deployed app**. It checks `/healthz`, the home page, the privacy page, the Content-Security-Policy header and a signed bot-check challenge on the deployed URL, retrying for up to 2 minutes while the app starts.
 - [ ] If the smoke test fails: App Service > Log stream. An "Invalid configuration" line names the setting to fix.
 
