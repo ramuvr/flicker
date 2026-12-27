@@ -52,7 +52,7 @@ Changing most App Service settings, redeploying or platform maintenance restarts
 - **during the window**, the home page shows "Flicker is under maintenance", with when it went down and when it is expected back (HTTP 503 with `Retry-After`), and the API answers 503 with the same times; links that already exist can still be opened until the server actually restarts; `/healthz` stays up;
 - it **ends by itself** at the expected time (`maintenance extend` or `maintenance end` change that).
 
-The page is served by the app itself, so it shows only while the app is running: if the app is stopped, visitors see the host's own error page. Steps: [docs/key-management.md](docs/key-management.md#planned-maintenance).
+The page is served by the app itself, so it shows only while the app is running: if the app is stopped, visitors see the host's own error page. Steps: [docs/key-management.md](docs/key-management.md#12-planned-maintenance).
 
 ## Repository layout
 
