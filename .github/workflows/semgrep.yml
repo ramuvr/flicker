@@ -1,0 +1,25 @@
+# Security scan with Semgrep: looks for unsafe patterns in the JavaScript, web pages,
+# Dockerfiles and workflows. It runs next to CodeQL, which does not read Dockerfiles.
+# How to run it yourself and what to do about a finding: README.md, "Security testing".
+name: Semgrep
+
+on:
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1' # Mondays, 04:23 UTC: checks unchanged code against newly published rules
+  workflow_dispatch:
+
+permissions:
+  contents: read # the job only reads the code: no secrets, no write access
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # the job never pushes; don't leave the token in .git/config
+      # The version, the rule sets and "send no usage data" are set in .github/semgrep/Dockerfile.
+      - run: docker build --tag flicker-semgrep .github/semgrep
+      - run: docker run --rm --volume "${PWD}:/src:ro" flicker-semgrep
