@@ -68,7 +68,7 @@ API keys can be supplied to the server in a keys file (`KEYS_FILE`) or in the se
 | Monthly counts if `USAGE_FILE` is not set | Preserved | Reset by the restart |
 | Public plans on the API access page | Displayed | Not available |
 
-Several commands of the key tool also print the value for `API_KEYS`. When a keys file is used, this part of the output can be disregarded.
+When an API key is created, changed or revoked, the key tool displays the command that writes the keys file and, below it, the value for `API_KEYS`. When a keys file is used, this value can be disregarded.
 
 ## 2. Sample values
 
@@ -201,11 +201,14 @@ Carry out these steps once, in a PowerShell window prepared according to section
 
    Give it to its user through a secure channel. It is shown only this once and is not stored anywhere.
 
-   Server setting API_KEYS (replace the whole value; contains no usable keys):
+   Changes take effect when the server receives a new keys file. Write the file, and then copy it to the server:
+     node admin/flicker-keys.js export --file "S:\Flicker\flicker-keys.json"
+
+   If the server uses the setting API_KEYS instead of a keys file, replace the whole value (contains no usable keys):
    4f2a9c1e7b3d5a60:<fingerprint>:1830297599:30:1000
    ```
 
-   Copy the line that begins with `fk_` and send it to the customer through a secure channel, for example with a Flicker link. The API key cannot be displayed again. Note the ID, `4f2a9c1e7b3d5a60`, which is needed to change or revoke the API key. The last two lines of the output are not needed when a keys file is used.
+   Copy the line that begins with `fk_` and send it to the customer through a secure channel, for example with a Flicker link. The API key cannot be displayed again. Note the ID, `4f2a9c1e7b3d5a60`, which is needed to change or revoke the API key. The command for the keys file is carried out in step 5. The last two lines of the output are not needed when a keys file is used.
 
    The API key remains valid until the end of the expiry date in Coordinated Universal Time (UTC). Without the option `--expires`, it does not expire.
 
@@ -805,7 +808,7 @@ Every command begins with `node admin/flicker-keys.js`.
 | `list [--csv]` | Lists the API keys |
 | `show ID` | Displays the details of an API key |
 | `revoke ID` | Revokes an API key |
-| `export [--file PATH]` | Writes the keys file. Without `--file`, prints the value for `API_KEYS` |
+| `export [--file PATH]` | Writes the keys file. Without `--file`, displays the command for this purpose and the value for `API_KEYS` |
 | `maintenance schedule --from WHEN --until WHEN [--note TEXT] [--file PATH]` | Creates a maintenance file |
 | `maintenance extend --until WHEN [--file PATH]` | Changes the expected end of the maintenance |
 | `maintenance end [--file PATH]` | Ends or cancels the maintenance |

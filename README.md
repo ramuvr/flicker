@@ -262,7 +262,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 94 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 95 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -291,7 +291,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | API | Creation and reveal; refused keys; validation; limits; rate limit of each key; lockout; HTTPS and unknown paths; behaviour without keys |
 | Plans and usage | Monthly quota; keys with and without a plan; invalid plan limits; persistence of counts across a restart |
 | Keys file, maintenance and API access page | Changes without a restart; invalid files; settings; behaviour before and during maintenance; automatic end; access page; commands of the key tool |
-| Key tool | Vault encryption and permissions; creation, update and revocation of keys; plans; hidden passphrase entry; CSV output; usage import and report; backup, verification and change of passphrase |
+| Key tool | Vault encryption and permissions; creation, update and revocation of keys; displayed command for the keys file; plans; hidden passphrase entry; CSV output; usage import and report; backup, verification and change of passphrase |
 | Command-line tool and MCP server | Settings; local encryption; refused requests; redirects; hostile server messages; standard input; usage command; single MCP tool |
 
 ### Checks on GitHub
