@@ -156,7 +156,16 @@ docker build -t flicker .
 docker run -p 8080:8080 flicker
 ```
 
-If you sell API access, keep the usage counts on a volume: `docker run -p 8080:8080 -v flicker-data:/data -e USAGE_FILE=/data/flicker-usage.json -e API_KEYS=... flicker`.
+If you offer API keys, mount a host folder at `/data` for the keys, usage and maintenance files (the container runs as uid 1000):
+
+```bash
+sudo mkdir -p /srv/flicker-data && sudo chown 1000:1000 /srv/flicker-data
+cp flicker-keys.json /srv/flicker-data/     # written by: node admin/flicker-keys.js export --file flicker-keys.json
+docker run -d --name flicker --restart unless-stopped -p 8080:8080 -v /srv/flicker-data:/data \
+  -e KEYS_FILE=/data/flicker-keys.json -e USAGE_FILE=/data/flicker-usage.json -e MAINTENANCE_FILE=/data/flicker-maintenance.json flicker
+```
+
+To change keys later, copy a new keys file into `/srv/flicker-data`; the server applies it within 15 seconds without a restart. Details: [docs/key-management.md](docs/key-management.md).
 
 Works on Azure Container Apps, Render, Railway, Fly.io, Google Cloud Run, etc. Always serve it over **HTTPS** (Web Crypto requires a secure context outside `localhost`).
 
