@@ -44,7 +44,7 @@
   --border-strong: #41446f;
   --accent: #8d80ff;
   --accent-hover: #a397ff;
-  --accent-soft: #2a2858;
+  --accent-soft: #262450;
   --accent-text: #12122a;
   --appbar: #181a35;
   --appbar-text: #e7e7f5;
@@ -69,7 +69,7 @@
     --border-strong: #41446f;
     --accent: #8d80ff;
     --accent-hover: #a397ff;
-    --accent-soft: #2a2858;
+    --accent-soft: #262450;
     --accent-text: #12122a;
     --appbar: #181a35;
     --appbar-text: #e7e7f5;
@@ -105,12 +105,19 @@ code { font-family: ui-monospace, Consolas, "SF Mono", Menlo, monospace; font-si
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-weight: 700; font-size: 18px; }
 .brand-mark { color: var(--accent); }
-button.tool {
+.tools { display: flex; gap: 10px; }
+button.tool, a.tool {
+  display: inline-flex; align-items: center; gap: 7px;
   font: inherit; font-size: 14px; font-weight: 600;
-  padding: 7px 16px; border-radius: 999px; cursor: pointer;
+  padding: 7px 16px; border-radius: 999px; cursor: pointer; text-decoration: none;
   color: var(--accent); background: var(--accent-soft); border: 1px solid transparent;
 }
-button.tool:hover { border-color: var(--accent); }
+button.tool:hover, a.tool:hover { background: var(--accent-soft); border-color: var(--accent); }
+/* Narrow screens: the donation button shows its icon only; screen readers still read the label */
+@media (max-width: 480px) {
+  a.tool { padding: 7px 11px; }
+  .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 
 /* Stage: centres the heading and panels in the space between bar and footer */
 .stage {

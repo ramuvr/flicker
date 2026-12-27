@@ -686,18 +686,25 @@ function homePageWith(env) {
   return JSON.parse(r.stdout.trim());
 }
 
-test('footer shows the support link as a plain new-tab link; SUPPORT_URL changes or hides it', () => {
-  const def = homePageWith({});
-  assert.match(def.html, /<a href="https:\/\/buymeacoffee\.com\/ramuv" target="_blank" rel="noopener noreferrer">Buy me a coffee<\/a>/);
-  assert.doesNotMatch(def.html, /\{\{SUPPORT_LINK\}\}/);
-  assert.doesNotMatch(def.html, /The decryption key is in the part of the link/);
-  // Strict CSP still applies: the link loads nothing from the other site.
-  assert.match(def.csp, /default-src 'none'/);
-  assert.doesNotMatch(def.csp, /buymeacoffee/);
-  assert.match(homePageWith({ SUPPORT_URL: 'https://example.org/tip?a=1&b="x"' }).html, /href="https:\/\/example\.org\/tip\?a=1&amp;b=%22x%22"/);
-  const hidden = homePageWith({ SUPPORT_URL: 'none' }).html;
-  assert.doesNotMatch(hidden, /Buy me a coffee/);
-  assert.doesNotMatch(hidden, /\{\{SUPPORT_LINK\}\}/);
+test('the donation button is off unless SUPPORT_URL is set', () => {
+  const { html } = homePageWith({});
+  assert.doesNotMatch(html, /coffee/i);
+  assert.doesNotMatch(html, /\{\{[A-Z_]+\}\}/, 'no placeholder is left in the page');
+  assert.doesNotMatch(html, /The decryption key is in the part of the link/);
+  for (const off of ['', 'none']) assert.strictEqual(homePageWith({ SUPPORT_URL: off }).html, html, `SUPPORT_URL="${off}"`);
+});
+
+test('SUPPORT_URL displays a button with an icon next to the theme button, as a plain new-window link', () => {
+  const { html, csp } = homePageWith({ SUPPORT_URL: 'https://example.org/tip?a=1&b="x"' });
+  // The link that stands directly before the theme button: its attributes and its content.
+  const [, attributes, content] = html.match(/<a ([^>]*)>((?:(?!<a |<\/a>)[\s\S])*)<\/a>\s*<button id="theme-toggle"/) || assert.fail('no link next to the theme button');
+  assert.match(attributes, /href="https:\/\/example\.org\/tip\?a=1&amp;b=%22x%22" target="_blank" rel="noopener noreferrer"/);
+  assert.match(content, /<svg [^>]*aria-hidden="true"/);
+  assert.match(content, /Buy me a coffee/);
+  assert.strictEqual(html.match(/Buy me a coffee/g).length, 1, 'displayed once');
+  // Strict CSP still applies: the page loads nothing from the other site.
+  assert.match(csp, /default-src 'none'/);
+  assert.doesNotMatch(csp, /example\.org/);
   for (const bad of ['http://example.org', 'https://user:pw@example.org', 'not a url']) {
     assert.strictEqual(runServer({ SUPPORT_URL: bad }).status, 1, bad);
   }

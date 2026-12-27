@@ -66,8 +66,9 @@ const PUBLIC_HOSTNAME = String(process.env.PUBLIC_HOSTNAME || '').trim().toLower
 if (PUBLIC_HOSTNAME && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/.test(PUBLIC_HOSTNAME)) {
   configErrors.push('PUBLIC_HOSTNAME must be a host name such as secrets.example.com (no scheme or path)');
 }
-// Optional "Buy me a coffee" link in the page footer: an https URL, or "none" to hide it.
-const SUPPORT_URL_RAW = String(process.env.SUPPORT_URL ?? 'https://buymeacoffee.com/ramuv').trim();
+// Optional "Buy me a coffee" button next to the theme button: the https address of a donation page.
+// Without an address, or with "none", the page has no such button.
+const SUPPORT_URL_RAW = String(process.env.SUPPORT_URL ?? '').trim();
 let SUPPORT_URL = '';
 if (SUPPORT_URL_RAW && SUPPORT_URL_RAW.toLowerCase() !== 'none') {
   let u = null;
@@ -77,7 +78,7 @@ if (SUPPORT_URL_RAW && SUPPORT_URL_RAW.toLowerCase() !== 'none') {
     /* reported below */
   }
   if (!u || u.protocol !== 'https:' || u.username || u.password || SUPPORT_URL_RAW.length > 300) {
-    configErrors.push('SUPPORT_URL must be an https:// address (at most 300 characters), or "none" to hide the link');
+    configErrors.push('SUPPORT_URL must be an https:// address (at most 300 characters), or empty for no donation button');
   } else {
     SUPPORT_URL = u.href;
   }
@@ -462,9 +463,14 @@ const LEGAL_TOKENS = {
   TTL_RANGE: escapeHtml(`${humanDuration(ALLOWED_TTLS[0])} to ${humanDuration(MAX_TTL_SECONDS)}`),
   TTL_DEFAULT: escapeHtml(humanDuration(DEFAULT_TTL)),
 };
-// Ordinary link: nothing loads from the other site unless the visitor clicks it.
+// Ordinary link in the style of the theme button. The icon is part of the page, and nothing loads
+// from the other site unless the visitor clicks the link.
+const COFFEE_ICON =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10.5h1.5a2.75 2.75 0 0 1 0 5.5H17M8.5 3v2.5M12.5 3v2.5"/></svg>';
 const SUPPORT_LINK = SUPPORT_URL
-  ? `<span aria-hidden="true">·</span>\n        <a href="${escapeHtml(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>`
+  ? `<a class="tool" href="${escapeHtml(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer" title="Support this site">${COFFEE_ICON}` +
+    '<span class="tool-label">Buy me a coffee</span><span class="sr-only"> (opens in a new window)</span></a>'
   : '';
 const API_ACCESS_LINK = API_ACCESS_PAGE ? '<span aria-hidden="true">·</span>\n        <a href="/api-access">API access</a>' : '';
 const INDEX_TEMPLATE = staticCache['/'].toString('utf8').replace('{{SUPPORT_LINK}}', SUPPORT_LINK).replace('{{API_ACCESS_LINK}}', API_ACCESS_LINK);
