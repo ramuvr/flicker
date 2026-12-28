@@ -70,6 +70,9 @@ const PUBLIC_HOSTNAME = String(process.env.PUBLIC_HOSTNAME || '').trim().toLower
 if (PUBLIC_HOSTNAME && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/.test(PUBLIC_HOSTNAME)) {
   configErrors.push('PUBLIC_HOSTNAME must be a host name such as secrets.example.com (no scheme or path)');
 }
+// The same name with "www." added or removed. Its pages are redirected to PUBLIC_HOSTNAME.
+let OTHER_HOSTNAME = null;
+if (PUBLIC_HOSTNAME) OTHER_HOSTNAME = PUBLIC_HOSTNAME.startsWith('www.') ? PUBLIC_HOSTNAME.slice(4) : `www.${PUBLIC_HOSTNAME}`;
 // Optional "Buy me a coffee" button next to the theme button: the https address of a donation page.
 // Without an address, or with "none", the page has no such button.
 const SUPPORT_URL_RAW = String(process.env.SUPPORT_URL ?? '').trim();
@@ -856,24 +859,34 @@ async function handle(req, res) {
 
   if (enforceHttps(req, res, route)) return;
 
-  if (req.method === 'GET' && route === '/healthz') {
+  // Pages, files and the health check answer HEAD like GET, and Node leaves out the content.
+  const isGet = req.method === 'GET' || req.method === 'HEAD';
+
+  if (isGet && route === '/healthz') {
     const ok = await healthy();
     return send(res, ok ? 200 : 503, { ok, build: BUILD_ID });
+  }
+
+  // The API answers under both names, because its clients do not follow redirects. A browser adds the
+  // part after # to the new address, so a link to a secret keeps its key.
+  if (isGet && !route.startsWith('/api/') && String(req.headers.host).toLowerCase() === OTHER_HOSTNAME) {
+    res.writeHead(301, { ...SECURITY_HEADERS, Location: `https://${PUBLIC_HOSTNAME}${route}${url.search}` });
+    return res.end();
   }
 
   // The create page (or, while new secrets are paused for maintenance, the maintenance page).
   // /s/<id> serves the create page too; the client decides what to show, and existing links
   // can still be opened during maintenance until the server restarts.
   const isRevealPage = /^\/s\/[A-Za-z0-9_-]{22}$/.test(route);
-  if (req.method === 'GET' && (route === '/' || isRevealPage)) {
+  if (isGet && (route === '/' || isRevealPage)) {
     const m = maintenanceNow();
     if (m && m.creationBlocked && !isRevealPage) return send(res, 503, renderMaintenance(m), 'text/html; charset=utf-8', retryAfter(m));
     return send(res, 200, renderIndex(), 'text/html; charset=utf-8');
   }
-  if (req.method === 'GET' && route === '/api-access' && API_ACCESS_PAGE) {
+  if (isGet && route === '/api-access' && API_ACCESS_PAGE) {
     return send(res, 200, renderAccess(), 'text/html; charset=utf-8');
   }
-  if (req.method === 'GET' && STATIC[route]) return send(res, 200, staticCache[route], STATIC[route][1]);
+  if (isGet && STATIC[route]) return send(res, 200, staticCache[route], STATIC[route][1]);
 
   if (route.startsWith('/api/v1/')) return handleApi(req, res, route);
 

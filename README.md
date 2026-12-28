@@ -135,6 +135,8 @@ The workflow deploys a package that contains only `server.js`, `public/`, the pa
 
 After the deployment, the workflow checks the live site: the build ID, the home page, the Privacy Policy, the Content-Security-Policy header, the absence of cookies and a signed bot-check challenge. The previous version continues to answer until the new version has started. The workflow therefore repeats the checks for up to 10 minutes and recognises the new version by its build ID. If the checks do not succeed within this time, the workflow run fails.
 
+Do not change any settings of the web app until the workflow run has finished. App Service replaces the complete list of app settings with every change, so simultaneous changes can remove one another.
+
 As an alternative, the **Deployment Center** in the Azure portal can create the identity, the GitHub secrets and a workflow of its own. If you use it, delete `deploy-azure.yml`, so that only one workflow deploys the application.
 
 Microsoft describes both methods in [Deploy to App Service by using GitHub Actions](https://learn.microsoft.com/azure/app-service/deploy-github-actions).
@@ -144,8 +146,8 @@ Microsoft describes both methods in [Deploy to App Service by using GitHub Actio
 A subdomain, such as `secrets.example.com`, is recommended. App Service issues a free certificate for it and renews the certificate automatically.
 
 1. In the Azure portal, open the web app and select **Settings** > **Custom domains** > **Add custom domain**.
-2. For **Domain provider**, select **All other domain services**. For **TLS/SSL certificate**, select **App Service Managed Certificate**. Enter the domain. Do not select **Validate** yet.
-3. At your DNS provider, create the two records that the dialog displays:
+2. For **Domain provider**, select **All other domain services**. For **TLS/SSL certificate**, select **App Service Managed Certificate**, and for **TLS/SSL type**, **SNI SSL**. Enter the domain. Do not select **Validate** yet.
+3. At your DNS provider, create the two records that the dialog displays. If the provider has already created a record with the same name, for example for a parking page, delete that record first.
 
    | Type | Name | Value |
    | --- | --- | --- |
@@ -153,10 +155,16 @@ A subdomain, such as `secrets.example.com`, is recommended. App Service issues a
    | TXT | `asuid.secrets` | Domain verification ID displayed in the dialog |
 
    The CNAME record must point directly to the web app. If it points to another CNAME record or to a proxy, the free certificate cannot be issued or renewed. The TXT record prevents another Azure customer from claiming the subdomain. If your domain has a CAA record, it must also permit the issuer of the certificate: `0 issue digicert.com`.
-4. In the Azure portal, select **Validate** and then **Add**. After a few minutes, the domain is displayed as **Secured**.
+4. In the Azure portal, select **Validate** and then **Add**. New records can take 30 minutes or longer to become visible. The status **No binding** is displayed until App Service has created the certificate, which takes a few minutes. It is not necessary to select **Add binding**. Select **Refresh** until the status is **Secured**.
 5. Confirm that **HTTPS Only** is on, open `https://secrets.example.com`, and create a test secret.
 
-For a root domain, such as `example.com`, use an A record with the name `@` and the IP address of the web app instead of the CNAME record, and give the TXT record the name `asuid`. The dialog displays both values. Further information is available from Microsoft: [custom domains](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain) and [certificates](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate).
+For a root domain, such as `example.com`, use an A record with the name `@` and the IP address of the web app instead of the CNAME record, and give the TXT record the name `asuid`. The dialog displays both values.
+
+Each name requires its own entry and its own certificate. To use `www.example.com` in addition to `example.com`, repeat the steps for this name. The application sends the header `Strict-Transport-Security` with `includeSubDomains`. A browser that has visited `example.com` therefore opens `www.example.com` only if this name has a valid certificate.
+
+If the site has both names, set `PUBLIC_HOSTNAME` to the one that visitors are intended to see, for example `example.com`. The application then redirects pages that are opened under `www.example.com` to `example.com`. Links to secrets remain valid, because the browser adds the key after `#` to the new address. The API answers under both names, because its clients do not follow redirects. Do not set up a redirect in the opposite direction, for example at a proxy. Otherwise, the page cannot be opened.
+
+Further information is available from Microsoft: [custom domains](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain) and [certificates](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate).
 
 If you place another proxy, such as Cloudflare, in front of App Service, set `TRUST_PROXY_HOPS` to 2 and use a certificate that does not depend on the direct CNAME record.
 
@@ -214,7 +222,7 @@ If the application is deployed by the GitHub workflow, the address can be entere
 
 1. In your repository on GitHub, select **Settings** > **Secrets and variables** > **Actions**, and then the **Variables** tab.
 2. Select **New repository variable**. Enter the name `SUPPORT_URL` and, as the value, the address of your page, for example `https://buymeacoffee.com/your-name`. Select **Add variable**.
-3. Select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**. The deployment applies the address to App Service and checks the button on the live site.
+3. Select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**. The deployment applies the address to App Service and checks the button on the live site. If the address has changed, the application restarts twice, and the site can be unavailable for one to two minutes.
 
 If this variable does not exist, the workflow does not change the app setting.
 
@@ -243,7 +251,7 @@ When the limit has been reached, the site pauses until 00:00 UTC. Every page dis
 | `PORT` | 8080 | 0 to 65535 | Port on which the server listens. App Service sets this variable |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Number of proxies in front of the application: 1 for App Service, 2 for Cloudflare in front of App Service. Use 0 only if clients connect directly; otherwise they could present false addresses |
 | `HTTPS_REDIRECT` | On | 1/0, true/false, on/off, yes/no | Enforcement of HTTPS by the application. Switch it off only if another component guarantees HTTPS |
-| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Fixed target for the redirect from HTTP to HTTPS. Without it, the redirect uses the host name of the request. Recommended for hosts other than App Service, which refuses unknown host names itself |
+| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself |
 
 ### API and planned maintenance
 
@@ -312,7 +320,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 106 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 109 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -330,8 +338,8 @@ The second command installs the packages of the command-line tool and the MCP se
 | --- | --- |
 | One-time delivery | A single successful read; 20 simultaneous reads; GET requests; expiry; guessed and malformed IDs; uniqueness of IDs |
 | Input and injection | Malformed and hostile input; error messages that never repeat user input; prototype pollution |
-| Web security | Cross-site requests; path traversal; unsupported methods; security headers on every response |
-| HTTPS enforcement | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME` |
+| Web security | Cross-site requests; path traversal; unsupported methods; HEAD requests; security headers on every response |
+| HTTPS enforcement and host names | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME`; redirect between the names with and without `www.` |
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
 | Daily traffic limit | Exact count of the data sent; pause of the whole site; availability of the health check; preservation of secrets; end of the pause at 00:00 UTC; operation without a limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |
