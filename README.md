@@ -154,7 +154,7 @@ A subdomain, such as `secrets.example.com`, is recommended. App Service issues a
    | CNAME | `secrets` | Default host name of the web app, for example `flicker-prod.azurewebsites.net` |
    | TXT | `asuid.secrets` | Domain verification ID displayed in the dialog |
 
-   The CNAME record must point directly to the web app. If it points to another CNAME record or to a proxy, the free certificate cannot be issued or renewed. The TXT record prevents another Azure customer from claiming the subdomain. If your domain has a CAA record, it must also permit the issuer of the certificate: `0 issue digicert.com`.
+   The CNAME record must point directly to the web app. If it points to another CNAME record or to a proxy, the free certificate cannot be issued or renewed. The TXT record prevents another Azure customer from claiming the subdomain. If your domain has a CAA record, it must also permit the issuer of the certificate: `0 issue digicert.com`. Keep both records after the domain has been connected.
 4. In the Azure portal, select **Validate** and then **Add**. New records can take 30 minutes or longer to become visible. The status **No binding** is displayed until App Service has created the certificate, which takes a few minutes. It is not necessary to select **Add binding**. Select **Refresh** until the status is **Secured**.
 5. Confirm that **HTTPS Only** is on, open `https://secrets.example.com`, and create a test secret.
 
@@ -308,7 +308,7 @@ If the checks do not succeed, the output states the reason, and the exit code is
 
 The script `scripts/loadtest.js` creates secrets of the largest size in the same way as a browser, including the proof of work, and reports the status codes and response times. Its options are described at the beginning of the file, and the procedure for Azure in [section 10 of the checklist](DEPLOYMENT-CHECKLIST.md#10-load-and-memory-test).
 
-On a local computer, the application used 55 MB of memory when idle, about 200 MB when it held the maximum of 100 MB of encrypted text, and 235 MB at the peak of a test with 100 simultaneous uploads of the largest size.
+On a local computer, the application used 55 MB of memory when idle, about 200 MB when it held the maximum of 100 MB of encrypted text, and 235 MB at the peak of a test with 100 simultaneous uploads of the largest size. On App Service with the pricing tier B1, it used about 105 MB when idle and about 220 MB when full. The highest value recorded there was 231 MB.
 
 ## Limitations
 
@@ -320,7 +320,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 109 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 110 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -346,7 +346,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |
 | Configuration and health | Invalid settings; messages that never repeat `API_KEYS`; valid settings; health endpoint |
-| Checks of a deployment | Build ID; replacement of the previous version; site that does not answer; donation button; planned maintenance; cookies, missing security header and errors |
+| Checks of a deployment and load test | Build ID; replacement of the previous version; site that does not answer; donation button; planned maintenance; cookies, missing security header and errors; output of the load test |
 | Lifetimes | Lifetimes on offer; acceptance of each; statement in the policy pages; maximum set by the operator |
 | API | Creation and reveal; refused keys; validation; limits; rate limit of each key; lockout; HTTPS and unknown paths; behaviour without keys |
 | Plans and usage | Monthly quota; keys with and without a plan; invalid plan limits; persistence of counts across a restart |

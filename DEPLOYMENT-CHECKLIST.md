@@ -8,7 +8,7 @@ The following are required:
 - a copy of this repository in your own GitHub account, for example a fork
 - [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 or later, and the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
 
-On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation. The steps for the resources, the app settings, the connection to GitHub, the first deployment, the health check and the custom domain have been carried out on a live subscription. The commands for API keys, for the load test and for the restart have not been tested there.
+On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation. The steps for the resources, the app settings, the connection to GitHub, the first deployment, the health check, the custom domain and the load test have been carried out on a live subscription. The commands for API keys and for the restart have not been tested there.
 
 The commands contain the following sample values. Replace them with your own.
 
@@ -286,15 +286,17 @@ If the workflow run fails, the following table describes the most likely causes.
 
 ## 10. Load and memory test
 
-A test on a local computer in October 2026 gave the following results:
+Tests on a local computer in October 2026 and on App Service in December 2026 gave the following results:
 
-| Condition | Memory |
-| --- | --- |
-| Idle | 55 MB |
-| Full, with 100 MB of ciphertext | About 200 MB |
-| Peak, with 100 simultaneous uploads of the largest size | 235 MB |
+| Condition | Memory on the local computer | Memory on App Service, tier B1 |
+| --- | --- | --- |
+| Idle | 55 MB | About 105 MB |
+| Full, with 100 MB of ciphertext | About 200 MB | About 220 MB |
+| Highest value | 235 MB | 231 MB |
 
-The test can be repeated on App Service. It changes the app settings twice, and each change restarts the application. Carry it out before the site is opened to users or during planned maintenance.
+On the local computer, the highest value occurred during 100 simultaneous uploads of the largest size. Azure records the memory once a minute, so a shorter peak is not visible there.
+
+The test can be repeated on your own site. It changes the app settings twice, and each change restarts the application. Carry it out before the site is opened to users or during planned maintenance.
 
 - [ ] Raise the rate limit for the duration of the test, because all requests come from one computer:
 
@@ -302,28 +304,45 @@ The test can be repeated on App Service. It changes the app settings twice, and 
   az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings RATE_LIMIT_PER_MIN=100000
   ```
 
+  The new value applies when the application has restarted, which can take a few minutes.
+
 - [ ] Run the test in the folder of the repository:
 
   ```powershell
   npm ci
-  node scripts/loadtest.js --url https://secrets.example.com --secrets 420 --concurrency 10 --read
+  node scripts/loadtest.js --url https://secrets.example.com --secrets 420 --concurrency 10 --read --hold 180
   ```
 
-  Each secret requires a solved bot check, which takes about 1 to 2 seconds of computing time on your computer. The test therefore takes several minutes.
+  Each secret requires a solved bot check, which takes about 1 to 2 seconds of computing time on your computer. The test therefore takes several minutes. The option `--hold 180` keeps the secrets in memory for 3 minutes before they are read, so that Azure records the memory of a full server.
 
-- [ ] Compare the result with the following output. The server accepts 400 secrets of the largest size and refuses the others with status 503, because the memory for secrets is full. All 400 secrets can be read. The output also states the duration and the latency of the uploads. It must not contain the word `error`.
+- [ ] Compare the result with the following output. The server accepts 400 secrets of the largest size and refuses the others with status 503, because the memory for secrets is full. All 400 secrets can be read. The output also states the duration and the latency of the uploads. It must not contain the word `error`. If it contains `429`, the raised limit does not apply yet. In that case, repeat the test after a few minutes.
 
   ```text
   Create: {"201":400,"503":20}
+  Secrets stay in memory for 180 s
   Read back: {"200":400}
   ```
 
-- [ ] During the test, observe **Monitoring** > **Metrics** > **Memory working set** in the Azure portal. The highest value must be well below the memory of the plan.
+- [ ] During the test, observe **Monitoring** > **Metrics** > **Memory working set** in the Azure portal. The highest value must be well below the memory of the plan, which is 1.75 GB for the tier B1.
 - [ ] Remove the setting. The default value of 30 requests per minute then applies again.
 
   ```powershell
   az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names RATE_LIMIT_PER_MIN
   ```
+
+- [ ] After a few minutes, confirm that the default value applies again. As long as the raised limit applies, the rate limit does not protect the site against a flood of requests.
+
+  ```powershell
+  node scripts/loadtest.js --url https://secrets.example.com --secrets 40 --size 1000 --concurrency 1
+  ```
+
+  The output must contain `429`. The numbers can differ from the following example:
+
+  ```text
+  Create: {"201":15,"challenge 429":25}
+  ```
+
+  If all 40 secrets are accepted, the raised limit still applies. Repeat the command after a few minutes.
 
 ## 11. Restart and rollback
 

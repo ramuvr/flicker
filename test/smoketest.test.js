@@ -2,7 +2,7 @@
 
 // The build ID of a deployment package, and the smoke test (scripts/smoketest.js) with which the
 // deployment workflow checks the package and the live site. Each server runs from a folder like
-// the package that the workflow builds.
+// the package that the workflow builds. The last test concerns the load test (scripts/loadtest.js).
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -45,8 +45,10 @@ async function start(t, dir, env = {}, port = 20000 + Math.floor(Math.random() *
   return { url: `http://127.0.0.1:${port}`, port, stop };
 }
 
-function smokeTest(url, ...args) {
-  const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'smoketest.js'), '--url', url, ...args], { env: { PATH: process.env.PATH } });
+const smokeTest = (url, ...args) => runScript('smoketest.js', '--url', url, ...args);
+
+function runScript(name, ...args) {
+  const child = spawn(process.execPath, [path.join(ROOT, 'scripts', name), ...args], { env: { PATH: process.env.PATH } });
   let output = '';
   child.stdout.on('data', (d) => (output += d));
   child.stderr.on('data', (d) => (output += d));
@@ -137,4 +139,17 @@ test('smoke test fails if the hosting platform changes an answer', async (t) => 
     assert.strictEqual(code, cases[i][2], `case ${i + 1}: ${output}`);
     assert.match(output, cases[i][3]);
   });
+});
+
+test('the load test reports accepted and refused secrets, and --hold keeps the memory full before they are read back', async (t) => {
+  const s = await start(t, buildPackage(NEW), { MAX_ITEMS: '4', RATE_LIMIT_PER_MIN: '1000', ALTCHA_COST: '10', ALTCHA_COUNTER_MIN: '1', ALTCHA_COUNTER_MAX: '20' });
+  const run = runScript('loadtest.js', '--url', s.url, '--secrets', '6', '--size', '40', '--concurrency', '2', '--hold', '3', '--read');
+  await sleep(2000);
+  // The four accepted secrets still occupy the memory, so another one is refused.
+  assert.match((await runScript('loadtest.js', '--url', s.url, '--secrets', '1', '--size', '40')).output, /Create: \{"503":1\}/);
+  const { code, output } = await run;
+  assert.strictEqual(code, 0, output);
+  assert.match(output, /Create: \{"201":4,"503":2\}/);
+  assert.match(output, /Read back: \{"200":4\}/);
+  for (const hold of ['-1', 'abc']) assert.strictEqual((await runScript('loadtest.js', '--url', s.url, '--hold', hold)).code, 2, hold);
 });
