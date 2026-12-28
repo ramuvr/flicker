@@ -154,7 +154,7 @@ A subdomain, such as `secrets.example.com`, is recommended. App Service issues a
    | CNAME | `secrets` | Default host name of the web app, for example `flicker-prod.azurewebsites.net` |
    | TXT | `asuid.secrets` | Domain verification ID displayed in the dialog |
 
-   The CNAME record must point directly to the web app. If it points to another CNAME record or to a proxy, the free certificate cannot be issued or renewed. The TXT record prevents another Azure customer from claiming the subdomain. If your domain has a CAA record, it must also permit the issuer of the certificate: `0 issue digicert.com`.
+   The CNAME record must point directly to the web app. If it points to another CNAME record or to a proxy, the free certificate cannot be issued or renewed. The TXT record prevents another Azure customer from claiming the subdomain. If your domain has a CAA record, it must also permit the issuer of the certificate: `0 issue digicert.com`. Keep both records after the domain has been connected.
 4. In the Azure portal, select **Validate** and then **Add**. New records can take 30 minutes or longer to become visible. The status **No binding** is displayed until App Service has created the certificate, which takes a few minutes. It is not necessary to select **Add binding**. Select **Refresh** until the status is **Secured**.
 5. Confirm that **HTTPS Only** is on, open `https://secrets.example.com`, and create a test secret.
 
