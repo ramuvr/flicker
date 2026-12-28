@@ -131,7 +131,9 @@ If you deployed the application manually before, remove the setting `SCM_DO_BUIL
 az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names SCM_DO_BUILD_DURING_DEPLOYMENT
 ```
 
-The workflow deploys a package that contains only `server.js`, `public/`, the package files and the production dependencies. It then checks the live site: `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header and a signed bot-check challenge. If a check fails, the workflow run fails.
+The workflow deploys a package that contains only `server.js`, `public/`, the package files, the production dependencies and a random build ID. Before the deployment, it starts the package on the GitHub runner and checks it, so that a package that cannot start does not reach the live site.
+
+After the deployment, the workflow checks the live site: the build ID, the home page, the Privacy Policy, the Content-Security-Policy header, the absence of cookies and a signed bot-check challenge. The previous version continues to answer until the new version has started. The workflow therefore repeats the checks for up to 10 minutes and recognises the new version by its build ID. If the checks do not succeed within this time, the workflow run fails.
 
 As an alternative, the **Deployment Center** in the Azure portal can create the identity, the GitHub secrets and a workflow of its own. If you use it, delete `deploy-azure.yml`, so that only one workflow deploys the application.
 
@@ -154,7 +156,7 @@ A subdomain, such as `secrets.example.com`, is recommended. App Service issues a
 4. In the Azure portal, select **Validate** and then **Add**. After a few minutes, the domain is displayed as **Secured**.
 5. Confirm that **HTTPS Only** is on, open `https://secrets.example.com`, and create a test secret.
 
-For a root domain, such as `example.com`, use an A record with the IP address of the web app instead of the CNAME record. Further information is available from Microsoft: [custom domains](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain) and [certificates](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate).
+For a root domain, such as `example.com`, use an A record with the name `@` and the IP address of the web app instead of the CNAME record, and give the TXT record the name `asuid`. The dialog displays both values. Further information is available from Microsoft: [custom domains](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain) and [certificates](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate).
 
 If you place another proxy, such as Cloudflare, in front of App Service, set `TRUST_PROXY_HOPS` to 2 and use a certificate that does not depend on the direct CNAME record.
 
@@ -208,7 +210,15 @@ SUPPORT_URL=https://buymeacoffee.com/your-name npm start
 
 In Docker, add the option `--env SUPPORT_URL=https://buymeacoffee.com/your-name` to the `docker run` command. For App Service, the commands are given in [section 2 of the deployment checklist](DEPLOYMENT-CHECKLIST.md#2-app-settings).
 
-To switch the button off again, remove the setting and restart the application. In PowerShell, the command `Remove-Item Env:SUPPORT_URL` removes the setting.
+If the application is deployed by the GitHub workflow, the address can be entered in GitHub instead:
+
+1. In your repository on GitHub, select **Settings** > **Secrets and variables** > **Actions**, and then the **Variables** tab.
+2. Select **New repository variable**. Enter the name `SUPPORT_URL` and, as the value, the address of your page, for example `https://buymeacoffee.com/your-name`. Select **Add variable**.
+3. Select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**. The deployment applies the address to App Service and checks the button on the live site.
+
+If this variable does not exist, the workflow does not change the app setting.
+
+To switch the button off again, remove the setting and restart the application. In PowerShell, the command `Remove-Item Env:SUPPORT_URL` removes the setting. If the address was entered in GitHub, change the value of the variable to `none` and run the workflow again.
 
 ### Secrets and limits
 
@@ -274,7 +284,19 @@ The maintenance page is served by the application. While the application is stop
 
 ## Health check and load test
 
-The address `/healthz` returns status 200 and `{"ok":true}` when the application can issue a bot-check challenge, and status 503 otherwise. The result is reused for 10 seconds. The address is intended for the health check of App Service.
+The address `/healthz` returns status 200 and `{"ok":true}` when the application can issue a bot-check challenge, and status 503 otherwise. The result is reused for 10 seconds. The address is intended for the health check of App Service. If the application was deployed by the GitHub workflow, the response also contains the build ID of the package, for example `{"ok":true,"build":"3f9c2a7be1d04586"}`. The build ID is a random value and does not reveal the version.
+
+The script `scripts/smoketest.js` performs the checks with which the workflow verifies a deployment. The following command repeats them for up to 60 seconds, until all of them succeed:
+
+```bash
+node scripts/smoketest.js --url https://secrets.example.com --wait 60
+```
+
+```text
+Smoke test passed for https://secrets.example.com after 0 s
+```
+
+If the checks do not succeed, the output states the reason, and the exit code is 1. The other options are described at the beginning of the file.
 
 The script `scripts/loadtest.js` creates secrets of the largest size in the same way as a browser, including the proof of work, and reports the status codes and response times. Its options are described at the beginning of the file, and the procedure for Azure in [section 10 of the checklist](DEPLOYMENT-CHECKLIST.md#10-load-and-memory-test).
 
@@ -290,7 +312,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 99 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 106 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -316,6 +338,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |
 | Configuration and health | Invalid settings; messages that never repeat `API_KEYS`; valid settings; health endpoint |
+| Checks of a deployment | Build ID; replacement of the previous version; site that does not answer; donation button; planned maintenance; cookies, missing security header and errors |
 | Lifetimes | Lifetimes on offer; acceptance of each; statement in the policy pages; maximum set by the operator |
 | API | Creation and reveal; refused keys; validation; limits; rate limit of each key; lockout; HTTPS and unknown paths; behaviour without keys |
 | Plans and usage | Monthly quota; keys with and without a plan; invalid plan limits; persistence of counts across a restart |
@@ -348,7 +371,7 @@ docker run --rm --volume "${PWD}:/src:ro" flicker-semgrep
 The first command downloads about 430 MB when it is run for the first time. If no problem is found, the output ends with a line of the following form. The number of rules changes when Semgrep publishes new ones.
 
 ```text
-Ran 270 rules on 35 files: 0 findings.
+Ran 270 rules on 36 files: 0 findings.
 ```
 
 After this line, Semgrep suggests the command `semgrep login`, which is not needed. The code remains on your computer: Semgrep downloads its rules from semgrep.dev and sends no usage data. It examines all files that are tracked by Git, except those in the folder `test/`, which it excludes by default.
@@ -377,6 +400,7 @@ GitHub disables the weekly scan if the repository has had no activity for 60 day
 | `admin/` | Offline tool for API keys, plans, usage and planned maintenance | No |
 | `clients/` | Command-line tool and MCP server, which run on users' computers | No |
 | `scripts/loadtest.js` | Load and memory test | No |
+| `scripts/smoketest.js` | Checks of a site after a deployment | No |
 | `test/` | Automated tests | No |
 | `.github/` | Workflows, Semgrep configuration, Dependabot configuration and pull request template | No |
 | `Dockerfile` | Container image for hosts other than App Service | No |
