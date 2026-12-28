@@ -8,7 +8,7 @@ The following are required:
 - a copy of this repository in your own GitHub account, for example a fork
 - [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 or later, and the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
 
-On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation. The commands that create the resources, enter the settings and connect the repository have been carried out on a live subscription. The others have not been tested there.
+On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation. The steps for the resources, the app settings, the connection to GitHub, the first deployment, the health check and the custom domain have been carried out on a live subscription. The commands for API keys, for the load test and for the restart have not been tested there.
 
 The commands contain the following sample values. Replace them with your own.
 
@@ -221,13 +221,14 @@ Further information is available from Microsoft ([deployment with GitHub Actions
 
 - [ ] On GitHub, select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**.
 - [ ] When the tests have finished, open the workflow run and select **Review deployments**, `production` and **Approve and deploy**.
+- [ ] Do not change any settings of the web app, including the health check, until the workflow run has finished. App Service replaces the complete list of app settings with every change, so simultaneous changes can remove one another.
 - [ ] Confirm that the workflow run was successful, including the step **Smoke test the deployed app**. The log of this step must end with a line of the following form:
 
   ```text
   Smoke test passed for https://flicker-prod.azurewebsites.net after 95 s
   ```
 
-  The step checks the build ID in the response of `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header, the absence of cookies and a signed bot-check challenge. If the variable `SUPPORT_URL` exists, the step also checks the donation button. It repeats the checks for up to 10 minutes, because the previous version continues to answer until the new version has started.
+  The step checks the build ID in the response of `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header, the absence of cookies and a signed bot-check challenge. If the variable `SUPPORT_URL` exists, the step also checks the donation button. It repeats the checks for up to 10 minutes, because the previous version continues to answer until the new version has started. If the deployment has changed the app setting `SUPPORT_URL`, the application restarts twice, and the site can be unavailable for one to two minutes.
 - [ ] If API keys have been installed, verify one of them ([guide, section 6](docs/key-management.md#6-verification-of-an-api-key)). Until the custom domain has been connected in section 8, use the default host name of the web app, for example `https://flicker-prod.azurewebsites.net`.
 - [ ] If the API access page has been switched on, open it, for example at `https://flicker-prod.azurewebsites.net/api-access`. Check the plans, complete the form, and select **Prepare email**. A message to `CONTACT_EMAIL` must open in your email application.
 
@@ -239,10 +240,11 @@ If the workflow run fails, the following table describes the most likely causes.
 | The step **Test the deployment package** fails | The package cannot start or does not answer correctly. The live site has not been changed. If the log contains the words `Invalid configuration:`, correct the GitHub variable `SUPPORT_URL` |
 | The step **Smoke test the deployed app** fails with the words `the new version is not answering` or `no valid answer` | The application has not started. In the Azure portal, open the web app and select **Monitoring** > **Log stream**. If the log contains the words `Invalid configuration:`, correct the setting that is named after them |
 | The step **Smoke test the deployed app** fails with the words `the home page sets a cookie` | Session affinity is on. Switch it off with `az webapp update --name flicker-prod --resource-group rg-flicker --client-affinity-enabled false`, and run the workflow again |
+| The step **Smoke test the deployed app** fails with the words `the address of the donation button is none` | The app setting `SUPPORT_URL` was removed by another change that was made during the workflow run. On the page of the workflow run, select **Re-run jobs** > **Re-run failed jobs**, and approve the deployment again. Do not change any settings in the meantime |
 
 ## 7. Health check
 
-- [ ] In the Azure portal, open the web app and select **Monitoring** > **Health check** > **Enable**. Enter the path `/healthz` and select **Save**. The change restarts the application.
+- [ ] In the Azure portal, open the web app and select **Monitoring** > **Health check**. Select the check box **Health check**, enter the path `/healthz` and select **Save**. The change restarts the application. According to a notice in the portal, this page is being moved to **Configuration**.
 
   The path returns status 200 only if the application can issue a bot-check challenge. With one instance, the health check is used for monitoring. Azure cannot direct requests to another instance, but it replaces an instance that has been unhealthy for one hour ([Microsoft Learn](https://learn.microsoft.com/azure/app-service/monitor-instances-health-check)).
 
