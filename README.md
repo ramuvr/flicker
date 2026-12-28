@@ -53,7 +53,7 @@ The server does not store the plain text of a secret, decryption keys, request l
 ### Web security
 
 - The application enforces HTTPS in addition to the hosting platform. It redirects page requests that arrive over HTTP and refuses write requests.
-- A strict Content-Security-Policy permits only scripts and style sheets that the site itself serves. Other headers prevent framing, caching and indexing, and prevent the address of the page from being sent to other sites.
+- A strict Content-Security-Policy permits only scripts and style sheets that the site itself serves. Other headers prevent framing, caching and indexing, and prevent the address of the page from being sent to other sites. Only the picture for [link previews](#link-previews) may be displayed and cached by other sites.
 - Other websites cannot cause a visitor's browser to create or consume a secret. The interface accepts only same-site requests with a JSON content type and does not permit cross-origin access.
 - The page sets no cookies and stores nothing in the browser. The choice of a light or dark theme applies only to the current page.
 
@@ -251,7 +251,13 @@ When the limit has been reached, the site pauses until 00:00 UTC. Every page dis
 | `PORT` | 8080 | 0 to 65535 | Port on which the server listens. App Service sets this variable |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Number of proxies in front of the application: 1 for App Service, 2 for Cloudflare in front of App Service. Use 0 only if clients connect directly; otherwise they could present false addresses |
 | `HTTPS_REDIRECT` | On | 1/0, true/false, on/off, yes/no | Enforcement of HTTPS by the application. Switch it off only if another component guarantees HTTPS |
-| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself |
+| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself. Required for [link previews](#link-previews) |
+
+#### Link previews
+
+When somebody shares the address of a site, many applications display a preview of it. If `PUBLIC_HOSTNAME` is set, the home page contains a title, a description and a picture for this purpose. Links to secrets have no such preview.
+
+To use your own picture, replace the file `public/preview.png` with a PNG file of 1200 x 630 pixels. LinkedIn stores previews. To refresh the preview there, enter the address of the site in the [Post Inspector](https://www.linkedin.com/help/linkedin/answer/a6233775).
 
 ### API and planned maintenance
 
@@ -320,7 +326,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 110 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 112 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -343,7 +349,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
 | Daily traffic limit | Exact count of the data sent; pause of the whole site; availability of the health check; preservation of secrets; end of the pause at 00:00 UTC; operation without a limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |
-| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button |
+| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button; link previews |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |
 | Configuration and health | Invalid settings; messages that never repeat `API_KEYS`; valid settings; health endpoint |
 | Checks of a deployment and load test | Build ID; replacement of the previous version; site that does not answer; donation button; planned maintenance; cookies, missing security header and errors; output of the load test |
@@ -403,7 +409,7 @@ GitHub disables the weekly scan if the repository has had no activity for 60 day
 
 | Path | Contents | Deployed |
 | --- | --- | --- |
-| `server.js`, `public/` | The web application: server, web page, policy pages, maintenance page and API access page | Yes |
+| `server.js`, `public/` | The web application: server, web page, policy pages, maintenance page, API access page and picture for link previews | Yes |
 | `docs/` | API reference, administrator's guide, OpenAPI specification and pictures | No |
 | `admin/` | Offline tool for API keys, plans, usage and planned maintenance | No |
 | `clients/` | Command-line tool and MCP server, which run on users' computers | No |

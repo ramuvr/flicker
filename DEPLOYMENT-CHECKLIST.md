@@ -267,6 +267,7 @@ If the workflow run fails, the following table describes the most likely causes.
   | --- | --- |
   | Create a secret, open the link in another browser, and select **Reveal secret** | The text is displayed. When the link is opened again, the page displays "Secret unavailable" |
   | Send a link with Microsoft Teams, Slack or Outlook, and then open it | The secret can be viewed. The link preview has not deleted it |
+  | Enter the address of the site in an application that displays link previews, for example in a new post on LinkedIn | The preview displays the title "Flicker: share a secret once, then it's gone" and a picture. It requires the app setting `PUBLIC_HOSTNAME` |
   | Open `http://secrets.example.com/` | The browser is redirected to `https://secrets.example.com/` |
   | If the site has a second name with `www.`, replace the host name in the link to a secret with this name, and open the link | The browser is redirected to the main host name, and the secret can be revealed |
   | Select the theme button in the upper bar, and then reload the page | The page changes between the light and the dark theme. After it has been reloaded, it follows the setting of the device again |

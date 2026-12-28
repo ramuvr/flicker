@@ -434,7 +434,10 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/local-time.js': ['local-time.js', 'text/javascript; charset=utf-8'],
+  '/preview.png': ['preview.png', 'image/png'],
 };
+// The picture for link previews is meant for other sites, so they may display and cache it.
+const PREVIEW_HEADERS = { 'Cache-Control': 'public, max-age=86400', 'Cross-Origin-Resource-Policy': 'cross-origin' };
 if (API_ACCESS_PAGE) STATIC['/api-access.js'] = ['api-access.js', 'text/javascript; charset=utf-8'];
 const staticCache = {};
 for (const [route, [file]] of Object.entries(STATIC)) {
@@ -501,6 +504,16 @@ const SUPPORT_LINK = SUPPORT_URL
     '<span class="tool-label">Buy me a coffee</span><span class="sr-only"> (opens in a new window)</span></a>'
   : '';
 const API_ACCESS_LINK = API_ACCESS_PAGE ? '<span aria-hidden="true">·</span>\n        <a href="/api-access">API access</a>' : '';
+// Open Graph tags, from which other sites and messaging applications build the preview of a link to
+// the home page. They require absolute addresses, which are taken only from the configured host name.
+const PREVIEW_TAGS = !PUBLIC_HOSTNAME ? '' : Object.entries({
+  'og:type': 'website',
+  'og:title': "Flicker: share a secret once, then it's gone",
+  'og:description': 'Send a password or a key as a link that opens once. It is encrypted in your browser, and no sign-up is needed.',
+  'og:url': `https://${PUBLIC_HOSTNAME}/`,
+  'og:image': `https://${PUBLIC_HOSTNAME}/preview.png`,
+  'og:image:alt': "Flicker: share a secret once, then it's gone",
+}).map(([property, content]) => `<meta property="${property}" content="${escapeHtml(content)}">`).join('\n  ');
 const INDEX_TEMPLATE = staticCache['/'].toString('utf8').replace('{{SUPPORT_LINK}}', SUPPORT_LINK).replace('{{API_ACCESS_LINK}}', API_ACCESS_LINK);
 const MAINTENANCE_TEMPLATE = fs.readFileSync(path.join(__dirname, 'public', 'maintenance.html'), 'utf8');
 const ACCESS_TEMPLATE = API_ACCESS_PAGE ? fs.readFileSync(path.join(__dirname, 'public', 'api-access.html'), 'utf8') : '';
@@ -515,7 +528,7 @@ const utcText = (ms) => escapeHtml(new Date(ms).toUTCString().replace(/:\d\d GMT
 
 // The create page lists only the lifetimes this server allows (and, before planned
 // maintenance, only those that end before it starts), default preselected.
-function renderIndex(now = Date.now()) {
+function renderIndex(previewTags, now = Date.now()) {
   const m = maintenanceNow(now);
   const ttls = ALLOWED_TTLS.filter((t) => ttlFitsMaintenance(t, now));
   const def = ttls.includes(DEFAULT_TTL) ? DEFAULT_TTL : ttls[ttls.length - 1];
@@ -523,7 +536,7 @@ function renderIndex(now = Date.now()) {
   const notice = m
     ? `<div class="maint-banner" role="status"><strong>Planned maintenance:</strong> ${timeHtml(m.from)} to ${timeHtml(m.until)}. New links expire before it starts; unopened links may stop working during it.${m.note ? ` ${escapeHtml(m.note)}` : ''}</div>`
     : '';
-  return INDEX_TEMPLATE.replace('{{TTL_OPTIONS}}', options).replace('{{NOTICE}}', notice);
+  return INDEX_TEMPLATE.replace('{{TTL_OPTIONS}}', options).replace('{{NOTICE}}', notice).replace('{{PREVIEW_TAGS}}', previewTags);
 }
 function renderMaintenance(m) {
   return MAINTENANCE_TEMPLATE.replace('{{HEADING}}', m.active ? 'Flicker is under maintenance' : 'Planned maintenance is about to start')
@@ -881,12 +894,13 @@ async function handle(req, res) {
   if (isGet && (route === '/' || isRevealPage)) {
     const m = maintenanceNow();
     if (m && m.creationBlocked && !isRevealPage) return send(res, 503, renderMaintenance(m), 'text/html; charset=utf-8', retryAfter(m));
-    return send(res, 200, renderIndex(), 'text/html; charset=utf-8');
+    // The preview of a link to a secret stays plain.
+    return send(res, 200, renderIndex(isRevealPage ? '' : PREVIEW_TAGS), 'text/html; charset=utf-8');
   }
   if (isGet && route === '/api-access' && API_ACCESS_PAGE) {
     return send(res, 200, renderAccess(), 'text/html; charset=utf-8');
   }
-  if (isGet && STATIC[route]) return send(res, 200, staticCache[route], STATIC[route][1]);
+  if (isGet && STATIC[route]) return send(res, 200, staticCache[route], STATIC[route][1], route === '/preview.png' ? PREVIEW_HEADERS : {});
 
   if (route.startsWith('/api/v1/')) return handleApi(req, res, route);
 
