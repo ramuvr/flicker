@@ -225,6 +225,21 @@ test('unsupported methods are refused', async () => {
   assert.strictEqual(store.has(id), true);
 });
 
+test('a HEAD request receives the status and headers of a GET request, without content', async () => {
+  const id = await newSecret();
+  const transport = ['connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding'];
+  const headers = (res) => Object.fromEntries([...res.headers].filter(([name]) => !transport.includes(name)));
+  for (const p of ['/', `/s/${id}`, '/privacy', '/app.js', '/healthz', '/nope']) {
+    const get = await fetch(base + p);
+    const head = await fetch(base + p, { method: 'HEAD' });
+    assert.strictEqual(head.status, get.status, p);
+    assert.deepStrictEqual(headers(head), headers(get), p);
+    assert.strictEqual(await head.text(), '', p);
+    assert.notStrictEqual(await get.text(), '', p);
+  }
+  assert.strictEqual(store.has(id), true);
+});
+
 // ---------- Security headers ----------
 
 test('security headers are present on pages, API and errors', async () => {
@@ -678,6 +693,39 @@ test('PUBLIC_HOSTNAME pins the HTTPS redirect target, whatever Host header the r
     "s.on('end',()=>{console.log((d.match(/^Location: (.*)$/mi)||[])[1]);server.close();});});";
   const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, PUBLIC_HOSTNAME: 'Secrets.Example.com', TRUST_PROXY_HOPS: '1' }, encoding: 'utf8', timeout: 5000 });
   assert.strictEqual(r.stdout.trim(), 'https://secrets.example.com/s/abc?x=1');
+});
+
+// Sends requests over HTTPS to a server with the given settings. Returns the status and the Location header of each.
+function answersWith(env, requests) {
+  const script = "const http=require('http');const {server}=require('./server.js');server.listen(0,async()=>{const out=[];" +
+    'for(const [method,path,host] of JSON.parse(process.argv[1]))out.push(await new Promise((done)=>{' +
+    "http.request({port:server.address().port,method,path,headers:{Host:host,'X-Forwarded-Proto':'https'}},(r)=>{r.resume();r.on('end',()=>done([r.statusCode,r.headers.location||null]));}).end();}));" +
+    'console.log(JSON.stringify(out));server.close();});';
+  const r = spawnSync(process.execPath, ['-e', script, JSON.stringify(requests)], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
+  return JSON.parse(r.stdout.trim());
+}
+
+test('with PUBLIC_HOSTNAME, pages under the same name with "www." are redirected to it, and nothing else is', () => {
+  const env = { PUBLIC_HOSTNAME: 'secrets.example.com' };
+  const link = `/s/${'A'.repeat(22)}`;
+  const www = 'www.secrets.example.com';
+  assert.deepStrictEqual(answersWith(env, [['GET', '/', www], ['HEAD', '/', www], ['GET', `${link}?x=1`, 'WWW.Secrets.Example.COM'], ['GET', '/privacy', www], ['GET', '//evil.example/x', www]]), [
+    [301, 'https://secrets.example.com/'],
+    [301, 'https://secrets.example.com/'],
+    [301, `https://secrets.example.com${link}?x=1`],
+    [301, 'https://secrets.example.com/privacy'],
+    [301, 'https://secrets.example.com/x'],
+  ]);
+  // The API answers under both names, because its clients do not follow redirects, and so does the health check.
+  // The default host name of the platform stays available for the checks of a deployment.
+  assert.deepStrictEqual(answersWith(env, [['GET', '/api/challenge', www], ['POST', '/api/secrets', www], ['POST', '/', www], ['GET', '/healthz', www], ['GET', '/', 'secrets.example.com'], ['GET', '/', 'app.azurewebsites.net'], ['GET', '/', 'www.evil.example']]),
+    [[200, null], [403, null], [404, null], [200, null], [200, null], [200, null], [200, null]]);
+});
+
+test('PUBLIC_HOSTNAME can also be the name with "www."; without the setting, no host name is redirected', () => {
+  const both = [['GET', '/', 'example.com'], ['GET', '/', 'www.example.com']];
+  assert.deepStrictEqual(answersWith({ PUBLIC_HOSTNAME: 'www.example.com' }, both), [[301, 'https://www.example.com/'], [200, null]]);
+  assert.deepStrictEqual(answersWith({}, both), [[200, null], [200, null]]);
 });
 
 function homePageWith(env) {

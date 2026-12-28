@@ -162,6 +162,8 @@ For a root domain, such as `example.com`, use an A record with the name `@` and 
 
 Each name requires its own entry and its own certificate. To use `www.example.com` in addition to `example.com`, repeat the steps for this name. The application sends the header `Strict-Transport-Security` with `includeSubDomains`. A browser that has visited `example.com` therefore opens `www.example.com` only if this name has a valid certificate.
 
+If the site has both names, set `PUBLIC_HOSTNAME` to the one that visitors are intended to see, for example `example.com`. The application then redirects pages that are opened under `www.example.com` to `example.com`. Links to secrets remain valid, because the browser adds the key after `#` to the new address. The API answers under both names, because its clients do not follow redirects. Do not set up a redirect in the opposite direction, for example at a proxy. Otherwise, the page cannot be opened.
+
 Further information is available from Microsoft: [custom domains](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain) and [certificates](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate).
 
 If you place another proxy, such as Cloudflare, in front of App Service, set `TRUST_PROXY_HOPS` to 2 and use a certificate that does not depend on the direct CNAME record.
@@ -249,7 +251,7 @@ When the limit has been reached, the site pauses until 00:00 UTC. Every page dis
 | `PORT` | 8080 | 0 to 65535 | Port on which the server listens. App Service sets this variable |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Number of proxies in front of the application: 1 for App Service, 2 for Cloudflare in front of App Service. Use 0 only if clients connect directly; otherwise they could present false addresses |
 | `HTTPS_REDIRECT` | On | 1/0, true/false, on/off, yes/no | Enforcement of HTTPS by the application. Switch it off only if another component guarantees HTTPS |
-| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Fixed target for the redirect from HTTP to HTTPS. Without it, the redirect uses the host name of the request. Recommended for hosts other than App Service, which refuses unknown host names itself |
+| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself |
 
 ### API and planned maintenance
 
@@ -318,7 +320,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 106 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 109 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -336,8 +338,8 @@ The second command installs the packages of the command-line tool and the MCP se
 | --- | --- |
 | One-time delivery | A single successful read; 20 simultaneous reads; GET requests; expiry; guessed and malformed IDs; uniqueness of IDs |
 | Input and injection | Malformed and hostile input; error messages that never repeat user input; prototype pollution |
-| Web security | Cross-site requests; path traversal; unsupported methods; security headers on every response |
-| HTTPS enforcement | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME` |
+| Web security | Cross-site requests; path traversal; unsupported methods; HEAD requests; security headers on every response |
+| HTTPS enforcement and host names | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME`; redirect between the names with and without `www.` |
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
 | Daily traffic limit | Exact count of the data sent; pause of the whole site; availability of the health check; preservation of secrets; end of the pause at 00:00 UTC; operation without a limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |

@@ -252,8 +252,8 @@ If the workflow run fails, the following table describes the most likely causes.
 
 ## 8. Custom domain and certificate
 
-- [ ] Connect the domain as described in the README under [Custom domain (Azure App Service)](README.md#custom-domain-azure-app-service). The Azure portal must display the domain as **Secured**.
-- [ ] Enter the host name as the target for the redirect from HTTP to HTTPS:
+- [ ] Connect the domain as described in the README under [Custom domain (Azure App Service)](README.md#custom-domain-azure-app-service). The Azure portal must display the domain as **Secured**. If visitors are to reach the site under the name with `www.` as well, connect both names.
+- [ ] Enter the main host name. The application redirects requests over HTTP to HTTPS under this name. It also redirects pages that are opened under the same name with `www.` added or removed:
 
   ```powershell
   az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings PUBLIC_HOSTNAME=secrets.example.com
@@ -268,6 +268,7 @@ If the workflow run fails, the following table describes the most likely causes.
   | Create a secret, open the link in another browser, and select **Reveal secret** | The text is displayed. When the link is opened again, the page displays "Secret unavailable" |
   | Send a link with Microsoft Teams, Slack or Outlook, and then open it | The secret can be viewed. The link preview has not deleted it |
   | Open `http://secrets.example.com/` | The browser is redirected to `https://secrets.example.com/` |
+  | If the site has a second name with `www.`, replace the host name in the link to a secret with this name, and open the link | The browser is redirected to the main host name, and the secret can be revealed |
   | Select the theme button in the upper bar, and then reload the page | The page changes between the light and the dark theme. After it has been reloaded, it follows the setting of the device again |
   | If `SUPPORT_URL` is set, select **Buy me a coffee** in the upper bar | Your donation page opens in a new tab |
   | Select each policy in the footer | The policy opens in a new tab. It contains your details and no text such as "not configured" |
@@ -281,7 +282,7 @@ If the workflow run fails, the following table describes the most likely causes.
   curl.exe --head https://secrets.example.com/
   ```
 
-  The output must contain `content-security-policy`, `strict-transport-security` and `x-frame-options: DENY`. It must not contain `set-cookie`.
+  The first line must contain the status 200. The output must also contain `content-security-policy`, `strict-transport-security` and `x-frame-options: DENY`. It must not contain `set-cookie`.
 
 ## 10. Load and memory test
 

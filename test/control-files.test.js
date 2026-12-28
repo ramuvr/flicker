@@ -198,6 +198,7 @@ test('API access page: off by default; when on, lists public plans (escaped), co
     const res = await fetch(`${on.url}/api-access`);
     const html = await res.text();
     assert.strictEqual(res.status, 200);
+    assert.strictEqual((await fetch(`${on.url}/api-access`, { method: 'HEAD' })).status, 200);
     assert.match(html, /data-contact="keys@example.com"/);
     assert.match(html, /<td>starter<\/td><td>30<\/td><td>1,000<\/td><td>A\$9 &lt;per&gt; month<\/td>/);
     assert.match(html, /<td>pro<\/td><td>120<\/td><td>Unlimited<\/td>/);
