@@ -11,6 +11,8 @@
 //   --size N          ciphertext characters per secret, max 262144 (default 262144)
 //   --concurrency N   requests in flight at once (default 10)
 //   --read            read every created secret back afterwards (frees the memory)
+//   --hold N          with --read: seconds to wait before reading back (default 0). Azure records
+//                     the memory once a minute, so 180 makes the memory of a full server visible
 //   --spoof-ips       send a different X-Forwarded-For per request. Only useful against
 //                     a local server started with TRUST_PROXY_HOPS=1; behind Azure the
 //                     real address is appended, so all requests share one rate limit.
@@ -36,10 +38,11 @@ function args() {
     size: Number(get('size', 262144)),
     concurrency: Number(get('concurrency', 10)),
     read: a.includes('--read'),
+    hold: Number(get('hold', 0)),
     spoof: a.includes('--spoof-ips'),
   };
-  if (!/^https?:\/\//.test(opts.url) || !(opts.secrets > 0) || !(opts.size >= 38 && opts.size <= 262144) || !(opts.concurrency > 0)) {
-    console.error('Usage: node scripts/loadtest.js --url https://host [--secrets 400] [--size 262144] [--concurrency 10] [--read] [--spoof-ips]');
+  if (!/^https?:\/\//.test(opts.url) || !(opts.secrets > 0) || !(opts.size >= 38 && opts.size <= 262144) || !(opts.concurrency > 0) || !(opts.hold >= 0)) {
+    console.error('Usage: node scripts/loadtest.js --url https://host [--secrets 400] [--size 262144] [--concurrency 10] [--read [--hold 0]] [--spoof-ips]');
     process.exit(2);
   }
   opts.url = opts.url.replace(/\/$/, '');
@@ -100,6 +103,8 @@ async function pool(items, concurrency, fn) {
   console.log(`Create: ${JSON.stringify(counts)} in ${((performance.now() - start) / 1000).toFixed(1)} s`);
   console.log(`Upload latency (201 only): p50 ${pct(lat, 50).toFixed(0)} ms, p95 ${pct(lat, 95).toFixed(0)} ms, max ${(lat.at(-1) || 0).toFixed(0)} ms`);
   if (o.read) {
+    if (o.hold) console.log(`Secrets stay in memory for ${o.hold} s`);
+    await new Promise((r) => setTimeout(r, o.hold * 1000));
     const ids = created.filter((r) => r.id).map((r) => r.id);
     const reads = await pool(ids, o.concurrency, (id) => readOne(o, id));
     const rc = {};
