@@ -90,6 +90,8 @@ jobs:
           APP_URL: ${{ steps.deploy.outputs.webapp-url }}
         run: |
           set -euo pipefail
+          # The deploy step can report an http address, which App Service only redirects.
+          APP_URL="https://${APP_URL#*://}"
           check() { curl -fsS -o /dev/null --retry 12 --retry-delay 10 --retry-all-errors -w "%{http_code} $1\n" "$APP_URL$1"; }
           check /healthz
           check /
