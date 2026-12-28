@@ -218,6 +218,13 @@ To switch the button off again, remove the setting and restart the application. 
 | `MAX_ITEMS` | 10000 | 1 to 1000000 | Maximum number of secrets held at one time |
 | `MAX_TOTAL_MB` | 100 | 1 to 16384 | Maximum memory for encrypted text, in megabytes |
 | `RATE_LIMIT_PER_MIN` | 30 | 1 to 100000 | Requests per minute from each website client. Requests for challenges and requests to create, check and reveal secrets are counted together |
+| `DAILY_TRAFFIC_LIMIT_GB` | No limit | 0 to 100000; decimals are permitted | Optional [daily traffic limit](#daily-traffic-limit) in gigabytes. The value 0 means that there is no limit |
+
+### Daily traffic limit
+
+Some hosting providers charge for the data that a site sends. For this case, `DAILY_TRAFFIC_LIMIT_GB` sets the amount of data that the application can send in a day. The value `30`, for example, permits 30 GB. There is no limit by default.
+
+When the limit has been reached, the site pauses until 00:00 UTC. Every page displays a short notice, and the API returns status 503 with the header `Retry-After`. Unread secrets are kept and expire at the chosen time, and the health check continues to succeed. The amount of data is counted in memory, as one number for the whole site, and a restart returns it to zero.
 
 ### Network
 
@@ -283,7 +290,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 96 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 99 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -304,6 +311,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | Web security | Cross-site requests; path traversal; unsupported methods; security headers on every response |
 | HTTPS enforcement | Target of the redirect; refusal of write requests; health probe; forged scheme; malformed `Host` header; `PUBLIC_HOSTNAME` |
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
+| Daily traffic limit | Exact count of the data sent; pause of the whole site; availability of the health check; preservation of secrets; end of the pause at 00:00 UTC; operation without a limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |
 | Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |

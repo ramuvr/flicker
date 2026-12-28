@@ -46,10 +46,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: The memory for secrets is full, or planned maintenance is in progress. During maintenance, the response contains the field maintenance and the header Retry-After.
+          description: The memory for secrets is full, planned maintenance is in progress, or the daily traffic limit of the site has been reached. During maintenance, the response contains the field maintenance.
           headers:
             Retry-After:
-              description: Seconds until the expected end of the maintenance. Sent only during maintenance.
+              description: Seconds until the expected end of the maintenance, or until the traffic limit is reset at 00:00 UTC. Not sent if the memory for secrets is full.
               schema: { type: integer }
           content:
             application/json:
@@ -68,6 +68,7 @@ paths:
                 $ref: '#/components/schemas/Limits'
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/TrafficLimit' }
   /api/v1/usage:
     get:
       operationId: getUsage
@@ -81,6 +82,7 @@ paths:
                 $ref: '#/components/schemas/Usage'
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/TrafficLimit' }
 components:
   securitySchemes:
     apiKey:
@@ -159,6 +161,16 @@ components:
   responses:
     Error:
       description: The request was refused. The field error contains a message.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TrafficLimit:
+      description: The daily traffic limit of the site has been reached. Limits are optional and are set by the operator.
+      headers:
+        Retry-After:
+          description: Seconds until the traffic limit is reset at 00:00 UTC.
+          schema: { type: integer }
       content:
         application/json:
           schema:

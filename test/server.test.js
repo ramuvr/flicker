@@ -577,6 +577,7 @@ test('invalid settings stop the server at startup with a clear message', () => {
     ALTCHA_COST: '-1',
     TRUST_PROXY_HOPS: 'one',
     MAX_TOTAL_MB: '0',
+    DAILY_TRAFFIC_LIMIT_GB: '-1',
     ALTCHA_TTL_SECONDS: '5',
     HTTPS_REDIRECT: 'maybe',
     PUBLIC_HOSTNAME: 'https://evil.example/path',

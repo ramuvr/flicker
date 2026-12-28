@@ -17,16 +17,17 @@ const { deriveKey } = require('altcha-lib/algorithms/pbkdf2');
 // message instead of starting with silently wrong limits (for example a negative rate
 // limit, or a bot check that fails on every request while health checks look fine).
 const configErrors = [];
-function intSetting(name, fallback, min, max) {
+function numberSetting(name, fallback, min, max, whole = false) {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < min || value > max) {
-    configErrors.push(`${name}=${JSON.stringify(raw)} must be a whole number from ${min} to ${max}`);
+  if (!(value >= min && value <= max) || (whole && !Number.isInteger(value))) {
+    configErrors.push(`${name}=${JSON.stringify(raw)} must be a ${whole ? 'whole number' : 'number'} from ${min} to ${max}`);
     return fallback;
   }
   return value;
 }
+const intSetting = (name, fallback, min, max) => numberSetting(name, fallback, min, max, true);
 function boolSetting(name, fallback) {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
@@ -54,6 +55,9 @@ if (!ALLOWED_TTLS.includes(MAX_TTL_SECONDS)) ALLOWED_TTLS.push(MAX_TTL_SECONDS);
 const DEFAULT_TTL = ALLOWED_TTLS.includes(86400) ? 86400 : MAX_TTL_SECONDS;
 const RATE_LIMIT_PER_MIN = intSetting('RATE_LIMIT_PER_MIN', 30, 1, 100000);
 const MAX_TRACKED_CLIENTS = 100000;
+// Optional, for hosts that charge for outgoing data: once this much has been sent in a day (UTC),
+// the site pauses until the next day. 1 GB is 1,000,000,000 bytes. Default 0: no limit.
+const DAILY_TRAFFIC_LIMIT_GB = numberSetting('DAILY_TRAFFIC_LIMIT_GB', 0, 0, 100000);
 // Number of reverse proxies in front of the app that append to X-Forwarded-For.
 // Azure App Service / most PaaS: 1. Exposed directly to the internet: 0.
 const TRUST_PROXY_HOPS = intSetting('TRUST_PROXY_HOPS', 1, 0, 5);
@@ -377,6 +381,27 @@ function rateLimited(client, limit = RATE_LIMIT_PER_MIN) {
   }
   entry.count += 1;
   return entry.count > limit;
+}
+
+// Daily traffic limit, if the operator has set one. The bytes written to the connections are counted,
+// headers included, as one total for the whole site: nothing about individual visitors is recorded.
+const DAY_MS = 86_400_000;
+const DAILY_TRAFFIC_LIMIT_BYTES = DAILY_TRAFFIC_LIMIT_GB ? DAILY_TRAFFIC_LIMIT_GB * 1e9 : Infinity;
+const traffic = { day: 0, bytes: 0 }; // days since 1970 (UTC), bytes sent in that day
+const countedBytes = new WeakMap(); // connection -> bytes already added to the total
+function trafficLimitReached() {
+  const day = Math.floor(Date.now() / DAY_MS);
+  if (day !== traffic.day) Object.assign(traffic, { day, bytes: 0 }); // a new day starts from zero
+  return traffic.bytes >= DAILY_TRAFFIC_LIMIT_BYTES;
+}
+const nextTrafficDay = () => (traffic.day + 1) * DAY_MS;
+function countTraffic(socket) {
+  const reachedBefore = trafficLimitReached();
+  traffic.bytes += socket.bytesWritten - (countedBytes.get(socket) || 0);
+  countedBytes.set(socket, socket.bytesWritten);
+  if (!reachedBefore && trafficLimitReached()) {
+    console.warn(`Daily traffic limit of ${DAILY_TRAFFIC_LIMIT_GB} GB reached; the site is paused until ${new Date(nextTrafficDay()).toISOString()}`);
+  }
 }
 
 // Sweep expired secrets and stale rate-limit entries every minute.
@@ -796,9 +821,34 @@ async function handleApi(req, res, route) {
   return send(res, 201, { id, path: `/s/${id}`, expiresAt });
 }
 
+// Answer to every request while the daily traffic limit is reached. A flood causes it to be sent over
+// and over, so it is short and carries only the headers that a page without scripts and links needs.
+function sendPaused(res, route) {
+  const until = nextTrafficDay();
+  const hours = Math.max(1, Math.ceil((until - Date.now()) / 3_600_000));
+  const api = route.startsWith('/api/');
+  const body = api
+    ? JSON.stringify({ error: 'Daily traffic limit of this site reached; it resets at 00:00 UTC' })
+    : '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Flicker is paused</title>' +
+      `<h1>Flicker is paused</h1><p>This site has reached its traffic limit for today. It opens again within ${hours} hour${hours === 1 ? '' : 's'}, at 00:00 UTC.` +
+      '<p>Links that have not been opened are kept until they expire.';
+  res.writeHead(503, {
+    'Content-Type': api ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    ...retryAfter({ until }),
+  });
+  res.end(body);
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const route = url.pathname;
+
+  // The health check still succeeds, or the host would restart the app and unread secrets would be lost.
+  if (route !== '/healthz' && trafficLimitReached()) return sendPaused(res, route);
 
   if (enforceHttps(req, res, route)) return;
 
@@ -880,6 +930,7 @@ async function handle(req, res) {
 // enforceHttps() redirects or refuses requests that reached it over plain HTTP.
 // nosemgrep: problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server
 const server = http.createServer((req, res) => {
+  if (DAILY_TRAFFIC_LIMIT_GB) res.on('close', () => countTraffic(req.socket));
   handle(req, res).catch((err) => {
     if (res.headersSent) return;
     if (err.status === 413) {
@@ -907,4 +958,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { server, store, clientKey, usedChallenges };
+module.exports = { server, store, clientKey, usedChallenges, traffic };

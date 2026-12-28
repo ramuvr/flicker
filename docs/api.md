@@ -30,6 +30,7 @@ If the API key is missing, unknown or expired, the server returns status 401 wit
 - Requests must use HTTPS. The server refuses requests over HTTP with status 403.
 - Every API key has a limit on the number of requests per minute. An API key on a plan with a monthly quota also has a limit on the number of links created in each calendar month (UTC). By default, an API key without a plan is limited to 60 requests per minute and has no monthly quota.
 - After 10 failed authentications within one minute, the server refuses all requests from the same client address with status 429 until the minute has passed.
+- If the site has a daily traffic limit and the limit has been reached, the server refuses every request with status 503 until 00:00 UTC. The header `Retry-After` states the number of seconds until then.
 - The maximum size and the available lifetimes are the same as on the website.
 - The server sends no CORS headers. Web pages on other sites therefore cannot call the API from a visitor's browser.
 - If no API key is configured on the server, the API is disabled, and every address under `/api/v1/` returns status 404.
@@ -78,7 +79,7 @@ The field `expiresAt` is the expiry time in milliseconds since 1 January 1970 (U
 | 413 | The request is too large |
 | 415 | The content type is not `application/json` |
 | 429 | The rate limit or the monthly quota of the API key has been reached, or too many authentications from this address have failed |
-| 503 | The memory for secrets is full, or planned maintenance is in progress. During maintenance, the response contains the field `maintenance` with the times `from` and `until` in milliseconds since 1 January 1970 (UTC), and the header `Retry-After` states the number of seconds until the expected end |
+| 503 | The memory for secrets is full, planned maintenance is in progress, or the daily traffic limit of the site has been reached. During maintenance, the response contains the field `maintenance` with the times `from` and `until` in milliseconds since 1 January 1970 (UTC), and the header `Retry-After` states the number of seconds until the expected end |
 
 Error responses contain a message in the field `error`, for example `{"error": "Invalid or missing API key"}`.
 
