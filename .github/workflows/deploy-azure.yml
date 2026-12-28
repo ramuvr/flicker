@@ -71,31 +71,51 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      # Ship only what runs in production: the server, the web files and locked
-      # production dependencies (no tests, docs or workflow files).
+      # Ship only what runs in production: the server, the web files and locked production
+      # dependencies (no tests, docs or workflow files). /healthz returns the random build ID,
+      # by which the smoke test recognises the new version.
       - name: Build deployment package
         run: |
           mkdir dist
           cp -r server.js package.json package-lock.json public dist/
           npm ci --omit=dev --prefix dist
+          openssl rand -hex 8 > dist/build-id
+      # Start the package on the runner first. A missing file or an invalid SUPPORT_URL then
+      # stops the run before the live site is changed.
+      - name: Test the deployment package
+        env:
+          PORT: 8080
+          SUPPORT_URL: ${{ vars.SUPPORT_URL }}
+        run: |
+          node dist/server.js &
+          node scripts/smoketest.js --url http://localhost:8080 --build "$(cat dist/build-id)" --support-url "$SUPPORT_URL" --wait 20
+          kill $!
       - id: deploy
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           package: dist
-      # Fail the run if the deployed app does not answer correctly. /healthz returns 200
-      # only when the bot check can issue a challenge (startup settings validated).
+      # Optional: the GitHub variable SUPPORT_URL sets the address of the donation button. A change
+      # of an app setting restarts the site, so it follows the upload and is made only when needed.
+      - name: Set the address of the donation button
+        if: vars.SUPPORT_URL != ''
+        env:
+          APP: ${{ vars.AZURE_WEBAPP_NAME }}
+          SUPPORT_URL: ${{ vars.SUPPORT_URL }}
+        run: |
+          set -euo pipefail
+          group=$(az resource list --name "$APP" --resource-type Microsoft.Web/sites --query "[0].resourceGroup" --output tsv)
+          current=$(az webapp config appsettings list --name "$APP" --resource-group "$group" --query "[?name=='SUPPORT_URL'].value | [0]" --output tsv)
+          if [ "$current" != "$SUPPORT_URL" ]; then
+            az webapp config appsettings set --name "$APP" --resource-group "$group" --settings "SUPPORT_URL=$SUPPORT_URL" --output none
+          fi
+      # Fail the run if the live site does not answer correctly. The old version answers until the
+      # new one has started. App Service allows 230 seconds for a start, and a changed setting
+      # causes a second one, so the checks are repeated for up to 10 minutes.
       - name: Smoke test the deployed app
         env:
           APP_URL: ${{ steps.deploy.outputs.webapp-url }}
+          SUPPORT_URL: ${{ vars.SUPPORT_URL }}
         run: |
-          set -euo pipefail
           # The deploy step can report an http address, which App Service only redirects.
-          APP_URL="https://${APP_URL#*://}"
-          check() { curl -fsS -o /dev/null --retry 12 --retry-delay 10 --retry-all-errors -w "%{http_code} $1\n" "$APP_URL$1"; }
-          check /healthz
-          check /
-          check /privacy
-          curl -fsS -D - -o /dev/null "$APP_URL/" | grep -qi "^content-security-policy: default-src 'none'"
-          curl -fsS "$APP_URL/api/challenge" | grep -q '"signature"'
-          echo "Smoke test passed for $APP_URL"
+          node scripts/smoketest.js --url "https://${APP_URL#*://}" --build "$(cat dist/build-id)" --support-url "$SUPPORT_URL" --wait 600

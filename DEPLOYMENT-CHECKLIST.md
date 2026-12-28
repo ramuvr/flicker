@@ -8,7 +8,7 @@ The following are required:
 - a copy of this repository in your own GitHub account, for example a fork
 - [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 or later, and the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
 
-On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation and have not been tested on a live subscription.
+On Windows, run the commands in PowerShell. The Azure commands follow Microsoft's documentation. The commands that create the resources, enter the settings and connect the repository have been carried out on a live subscription. The others have not been tested there.
 
 The commands contain the following sample values. Replace them with your own.
 
@@ -47,17 +47,21 @@ The commands contain the following sample values. Replace them with your own.
   ```powershell
   az group create --name rg-flicker --location australiaeast
   az appservice plan create --name plan-flicker --resource-group rg-flicker --sku B1 --is-linux
-  az webapp create --name flicker-prod --resource-group rg-flicker --plan plan-flicker --runtime "NODE:26"
+  az webapp create --name flicker-prod --resource-group rg-flicker --plan plan-flicker --runtime "NODE:26" --https-only true --basic-auth Disabled
   ```
+
+  The option `--https-only true` redirects plain HTTP to HTTPS. The option `--basic-auth Disabled` switches off the deployment passwords of the web app. The GitHub workflow and the Azure CLI do not need them.
 
   The Basic plan B1 provides [one core and 1.75 GB of memory](https://learn.microsoft.com/answers/a/12329920). Do not use the Free plan F1. It stops the application when there are no requests, which deletes unread secrets.
 
-- [ ] Switch on **Always On** and **HTTPS Only**, and set the minimum TLS version:
+- [ ] Switch on **Always On**, set the minimum TLS version, and switch off FTP and session affinity:
 
   ```powershell
-  az webapp config set --name flicker-prod --resource-group rg-flicker --always-on true --min-tls-version 1.2
-  az webapp update --name flicker-prod --resource-group rg-flicker --https-only true
+  az webapp config set --name flicker-prod --resource-group rg-flicker --always-on true --min-tls-version 1.2 --ftps-state Disabled
+  az webapp update --name flicker-prod --resource-group rg-flicker --client-affinity-enabled false
   ```
+
+  With session affinity, App Service adds a cookie to the responses. The policies state that the site uses no cookies, and the smoke test in section 6 fails if the home page sets one.
 
 - [ ] Confirm that the plan has exactly one instance. The output must be `1`.
 
@@ -108,6 +112,8 @@ The settings can be entered with the following commands or in the Azure portal u
   ```powershell
   az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names SUPPORT_URL
   ```
+
+  If the GitHub workflow is to apply the address, omit this step and create the variable `SUPPORT_URL` in section 5.
 
 The remaining settings can normally keep their default values. They are described in the [README](README.md#configuration).
 
@@ -206,6 +212,7 @@ The workflow signs in to Azure with a managed identity. No password is stored. A
   | `AZURE_TENANT_ID` | Value of `tenantId` |
   | `AZURE_SUBSCRIPTION_ID` | ID of the subscription |
 
+- [ ] If the workflow is to apply the address of your donation page, select **New repository variable** on the **Variables** tab. Create the variable `SUPPORT_URL` with the address as its value, for example `https://buymeacoffee.com/your-name`. Each deployment then changes the app setting of the same name if its value differs. The value `none` switches the button off.
 - [ ] On the **Variables** tab, select **New repository variable** and create the variable `AZURE_WEBAPP_NAME` with the value `flicker-prod`. This variable enables the deployment.
 
 Further information is available from Microsoft ([deployment with GitHub Actions](https://learn.microsoft.com/azure/app-service/deploy-github-actions), [subjects with IDs](https://learn.microsoft.com/entra/workload-id/workload-identities-github-immutable-subjects)) and from GitHub ([OpenID Connect reference](https://docs.github.com/actions/reference/security/oidc)).
@@ -214,7 +221,13 @@ Further information is available from Microsoft ([deployment with GitHub Actions
 
 - [ ] On GitHub, select **Actions** > **Test and deploy** > **Run workflow**, choose the branch `main`, and select **Run workflow**.
 - [ ] When the tests have finished, open the workflow run and select **Review deployments**, `production` and **Approve and deploy**.
-- [ ] Confirm that the workflow run was successful, including the step **Smoke test the deployed app**. This step checks `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header and a signed bot-check challenge. It repeats unsuccessful requests for up to two minutes while the application starts.
+- [ ] Confirm that the workflow run was successful, including the step **Smoke test the deployed app**. The log of this step must end with a line of the following form:
+
+  ```text
+  Smoke test passed for https://flicker-prod.azurewebsites.net after 95 s
+  ```
+
+  The step checks the build ID in the response of `/healthz`, the home page, the Privacy Policy, the Content-Security-Policy header, the absence of cookies and a signed bot-check challenge. If the variable `SUPPORT_URL` exists, the step also checks the donation button. It repeats the checks for up to 10 minutes, because the previous version continues to answer until the new version has started.
 - [ ] If API keys have been installed, verify one of them ([guide, section 6](docs/key-management.md#6-verification-of-an-api-key)). Until the custom domain has been connected in section 8, use the default host name of the web app, for example `https://flicker-prod.azurewebsites.net`.
 - [ ] If the API access page has been switched on, open it, for example at `https://flicker-prod.azurewebsites.net/api-access`. Check the plans, complete the form, and select **Prepare email**. A message to `CONTACT_EMAIL` must open in your email application.
 
@@ -223,7 +236,9 @@ If the workflow run fails, the following table describes the most likely causes.
 | Failure | Cause and correction |
 | --- | --- |
 | The step `azure/login` reports the error `AADSTS700213` | The subject of the federated credential differs from the subject that GitHub presented. The log of the step displays the presented value after the words `subject claim`. Delete the federated credential in the Azure portal, and create it again with this value |
-| The step **Smoke test the deployed app** fails | The application has not started correctly. In the Azure portal, open the web app and select **Monitoring** > **Log stream**. If the log contains the words `Invalid configuration:`, correct the setting that is named after them |
+| The step **Test the deployment package** fails | The package cannot start or does not answer correctly. The live site has not been changed. If the log contains the words `Invalid configuration:`, correct the GitHub variable `SUPPORT_URL` |
+| The step **Smoke test the deployed app** fails with the words `the new version is not answering` or `no valid answer` | The application has not started. In the Azure portal, open the web app and select **Monitoring** > **Log stream**. If the log contains the words `Invalid configuration:`, correct the setting that is named after them |
+| The step **Smoke test the deployed app** fails with the words `the home page sets a cookie` | Session affinity is on. Switch it off with `az webapp update --name flicker-prod --resource-group rg-flicker --client-affinity-enabled false`, and run the workflow again |
 
 ## 7. Health check
 

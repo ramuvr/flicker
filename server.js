@@ -640,6 +640,10 @@ const HOST_RE = /^[A-Za-z0-9.-]+(:\d{1,5})?$/;
 // Health = the app can do its job: issue a bot-check challenge (the step that fails first
 // on a bad setting or broken dependency). Cached for 10 s so the endpoint cannot burn CPU.
 let lastHealth = { at: 0, ok: false };
+// The deployment workflow puts a random build ID into the package. /healthz names it, so that the
+// smoke test can tell the new version from the old one, which answers until the new one has started.
+const BUILD_ID_FILE = path.join(__dirname, 'build-id');
+const BUILD_ID = fs.existsSync(BUILD_ID_FILE) ? fs.readFileSync(BUILD_ID_FILE, 'utf8').trim() : undefined;
 async function healthy() {
   if (Date.now() - lastHealth.at < 10_000) return lastHealth.ok;
   let ok = false;
@@ -854,7 +858,7 @@ async function handle(req, res) {
 
   if (req.method === 'GET' && route === '/healthz') {
     const ok = await healthy();
-    return send(res, ok ? 200 : 503, { ok });
+    return send(res, ok ? 200 : 503, { ok, build: BUILD_ID });
   }
 
   // The create page (or, while new secrets are paused for maintenance, the maintenance page).
