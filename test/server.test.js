@@ -229,7 +229,7 @@ test('a HEAD request receives the status and headers of a GET request, without c
   const id = await newSecret();
   const transport = ['connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding'];
   const headers = (res) => Object.fromEntries([...res.headers].filter(([name]) => !transport.includes(name)));
-  for (const p of ['/', `/s/${id}`, '/privacy', '/app.js', '/healthz', '/nope']) {
+  for (const p of ['/', `/s/${id}`, '/privacy', '/app.js', '/preview.png', '/healthz', '/nope']) {
     const get = await fetch(base + p);
     const head = await fetch(base + p, { method: 'HEAD' });
     assert.strictEqual(head.status, get.status, p);
@@ -728,12 +728,42 @@ test('PUBLIC_HOSTNAME can also be the name with "www."; without the setting, no 
   assert.deepStrictEqual(answersWith({}, both), [[200, null], [200, null]]);
 });
 
-function homePageWith(env) {
-  const script = "const {server}=require('./server.js');server.listen(0,async()=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/');" +
+const homePageWith = (env) => pageWith(env, '/');
+
+function pageWith(env, route) {
+  const script = "const {server}=require('./server.js');server.listen(0,async()=>{const r=await fetch('http://127.0.0.1:'+server.address().port+process.argv[1]);" +
     "console.log(JSON.stringify({csp:r.headers.get('content-security-policy'),html:await r.text()}));server.close();});";
-  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
+  const r = spawnSync(process.execPath, ['-e', script, route], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
   return JSON.parse(r.stdout.trim());
 }
+
+test('with PUBLIC_HOSTNAME, the home page has a title, a description and a picture for link previews; pages of secrets have none', () => {
+  const env = { PUBLIC_HOSTNAME: 'secrets.example.com' };
+  const tags = Object.fromEntries([...homePageWith(env).html.matchAll(/<meta property="(og:[a-z:]+)" content="([^"]+)">/g)].map((m) => m.slice(1)));
+  // LinkedIn requires the title, the description, the picture and the address.
+  assert.deepStrictEqual(Object.keys(tags).sort(), ['og:description', 'og:image', 'og:image:alt', 'og:title', 'og:type', 'og:url']);
+  assert.match(tags['og:title'], /^Flicker/);
+  assert.strictEqual(tags['og:url'], 'https://secrets.example.com/');
+  assert.strictEqual(tags['og:image'], 'https://secrets.example.com/preview.png');
+  // The preview of a link to a secret stays plain, so it cannot be mistaken for an advertisement.
+  assert.doesNotMatch(pageWith(env, `/s/${'A'.repeat(22)}`).html, /og:|\{\{[A-Z_]+\}\}/);
+  // The addresses must be absolute, so the tags require the setting.
+  assert.doesNotMatch(homePageWith({}).html, /og:/);
+});
+
+test('the preview picture has the size that LinkedIn requires, and other sites can display and cache it', async () => {
+  const res = await fetch(base + '/preview.png');
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.headers.get('content-type'), 'image/png');
+  assert.strictEqual(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=86400');
+  assert.strictEqual(res.headers.get('x-content-type-options'), 'nosniff');
+  const png = Buffer.from(await res.arrayBuffer());
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  assert.ok(width >= 1200 && height >= 627 && Math.abs(width / height - 1.91) < 0.02, `${width} x ${height}`);
+  assert.ok(png.length < 100_000, `${png.length} bytes; every preview counts towards the daily traffic limit`);
+  assert.strictEqual((await fetch(base + '/app.js')).headers.get('cross-origin-resource-policy'), 'same-origin', 'all other files stay restricted');
+});
 
 test('the donation button is off unless SUPPORT_URL is set', () => {
   const { html } = homePageWith({});
