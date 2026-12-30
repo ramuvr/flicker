@@ -259,6 +259,20 @@ If the workflow run fails, the following table describes the most likely causes.
   az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings PUBLIC_HOSTNAME=secrets.example.com
   ```
 
+- [ ] If search engines are to list the home page, permit the listing. It is off by default, and all other pages remain excluded:
+
+  ```powershell
+  az webapp config appsettings set --resource-group rg-flicker --name flicker-prod --settings SEARCH_INDEXING=1
+  ```
+
+  To end the listing, delete the setting:
+
+  ```powershell
+  az webapp config appsettings delete --resource-group rg-flicker --name flicker-prod --setting-names SEARCH_INDEXING
+  ```
+
+  The README describes the effect of the setting and the request to the search engine under [Search engines](README.md#search-engines).
+
 ## 9. Checks on the live site
 
 - [ ] Carry out the following checks in a browser:
@@ -283,7 +297,7 @@ If the workflow run fails, the following table describes the most likely causes.
   curl.exe --head https://secrets.example.com/
   ```
 
-  The first line must contain the status 200. The output must also contain `content-security-policy`, `strict-transport-security` and `x-frame-options: DENY`. It must not contain `set-cookie`.
+  The first line must contain the status 200. The output must also contain `content-security-policy`, `strict-transport-security` and `x-frame-options: DENY`. It must not contain `set-cookie`. The value of `x-robots-tag` must be `all` if `SEARCH_INDEXING` is set, and `noindex, nofollow` otherwise.
 
 ## 10. Load and memory test
 
