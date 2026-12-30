@@ -597,6 +597,7 @@ test('invalid settings stop the server at startup with a clear message', () => {
     HTTPS_REDIRECT: 'maybe',
     PUBLIC_HOSTNAME: 'https://evil.example/path',
     SUPPORT_URL: 'javascript:alert(1)',
+    SEARCH_INDEXING: 'maybe',
     ALTCHA_HMAC_SECRET: 'too-short',
     PORT: '99999',
     MAX_SECRET_TTL_HOURS: '200',
@@ -695,15 +696,18 @@ test('PUBLIC_HOSTNAME pins the HTTPS redirect target, whatever Host header the r
   assert.strictEqual(r.stdout.trim(), 'https://secrets.example.com/s/abc?x=1');
 });
 
-// Sends requests over HTTPS to a server with the given settings. Returns the status and the Location header of each.
-function answersWith(env, requests) {
+// Sends requests over HTTPS to a server with the given settings. Returns the status, the headers and the content of each response.
+function responsesWith(env, requests) {
   const script = "const http=require('http');const {server}=require('./server.js');server.listen(0,async()=>{const out=[];" +
     'for(const [method,path,host] of JSON.parse(process.argv[1]))out.push(await new Promise((done)=>{' +
-    "http.request({port:server.address().port,method,path,headers:{Host:host,'X-Forwarded-Proto':'https'}},(r)=>{r.resume();r.on('end',()=>done([r.statusCode,r.headers.location||null]));}).end();}));" +
+    "http.request({port:server.address().port,method,path,headers:{Host:host,'X-Forwarded-Proto':'https'}},(r)=>{let html='';r.setEncoding('utf8');" +
+    "r.on('data',(part)=>{html+=part;});r.on('end',()=>done({status:r.statusCode,headers:r.headers,html}));}).end();}));" +
     'console.log(JSON.stringify(out));server.close();});';
   const r = spawnSync(process.execPath, ['-e', script, JSON.stringify(requests)], { cwd: path.join(__dirname, '..'), env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 5000 });
   return JSON.parse(r.stdout.trim());
 }
+// Only the status and the Location header of each response.
+const answersWith = (env, requests) => responsesWith(env, requests).map((r) => [r.status, r.headers.location || null]);
 
 test('with PUBLIC_HOSTNAME, pages under the same name with "www." are redirected to it, and nothing else is', () => {
   const env = { PUBLIC_HOSTNAME: 'secrets.example.com' };
@@ -763,6 +767,51 @@ test('the preview picture has the size that LinkedIn requires, and other sites c
   assert.ok(width >= 1200 && height >= 627 && Math.abs(width / height - 1.91) < 0.02, `${width} x ${height}`);
   assert.ok(png.length < 100_000, `${png.length} bytes; every preview counts towards the daily traffic limit`);
   assert.strictEqual((await fetch(base + '/app.js')).headers.get('cross-origin-resource-policy'), 'same-origin', 'all other files stay restricted');
+});
+
+const HIDDEN_PAGES = [`/s/${'A'.repeat(22)}`, '/privacy', '/data-collection', '/terms', '/api-access'];
+const WITH_ALL_PAGES = { PUBLIC_HOSTNAME: 'secrets.example.com', API_ACCESS_PAGE: '1', CONTACT_EMAIL: 'keys@example.com' };
+function assertHidden(response, page) {
+  assert.strictEqual(response.status, 200, page);
+  assert.strictEqual(response.headers['x-robots-tag'], 'noindex, nofollow', page);
+  assert.match(response.html, /<meta name="robots" content="noindex, nofollow">/, page);
+}
+
+test('by default, every page asks search engines not to list it', () => {
+  const pages = ['/', ...HIDDEN_PAGES];
+  for (const setting of [{}, { SEARCH_INDEXING: '0' }]) {
+    responsesWith({ ...WITH_ALL_PAGES, ...setting }, pages.map((page) => ['GET', page, 'secrets.example.com'])).forEach((response, i) => {
+      assertHidden(response, pages[i]);
+      assert.doesNotMatch(response.html, /<meta name="description"/, pages[i]);
+    });
+  }
+});
+
+test('SEARCH_INDEXING lets search engines list the home page under PUBLIC_HOSTNAME, and nothing else', () => {
+  const host = 'secrets.example.com';
+  const [home, sameName, head, otherName, script, picture, ...pages] = responsesWith({ ...WITH_ALL_PAGES, SEARCH_INDEXING: '1' }, [
+    ['GET', '/', host], ['GET', '/', 'Secrets.Example.COM'], ['HEAD', '/', host], ['GET', '/', 'app.azurewebsites.net'],
+    ['HEAD', '/app.js', host], ['HEAD', '/preview.png', host], ...HIDDEN_PAGES.map((page) => ['GET', page, host]),
+  ]);
+  // Search engines apply the stricter rule if the header and the page differ, so both must permit the listing.
+  for (const response of [home, sameName]) {
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.headers['x-robots-tag'], 'all');
+    assert.doesNotMatch(response.html, /noindex|nofollow|\{\{[A-Z_]+\}\}/);
+    assert.match(response.html, /<title>Flicker: [^<]+<\/title>/);
+    assert.match(response.html, /<meta name="description" content="[^"]{50,160}">/);
+  }
+  assert.strictEqual(head.headers['x-robots-tag'], 'all');
+  // Links to secrets are private, and the home page under a second name would be a duplicate.
+  assertHidden(otherName, 'the home page under another host name');
+  pages.forEach((response, i) => assertHidden(response, HIDDEN_PAGES[i]));
+  assert.match(pages[0].html, /<title>Flicker<\/title>/);
+  assert.doesNotMatch(pages[0].html, /<meta name="description"/);
+  for (const file of [script, picture]) assert.strictEqual(file.headers['x-robots-tag'], 'noindex, nofollow');
+  // Without the main host name, the server could not tell under which name the page is to be listed.
+  const noName = runServer({ SEARCH_INDEXING: '1' });
+  assert.strictEqual(noName.status, 1);
+  assert.match(noName.stderr, /SEARCH_INDEXING needs PUBLIC_HOSTNAME/);
 });
 
 test('the donation button is off unless SUPPORT_URL is set', () => {

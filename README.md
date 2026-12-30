@@ -53,7 +53,8 @@ The server does not store the plain text of a secret, decryption keys, request l
 ### Web security
 
 - The application enforces HTTPS in addition to the hosting platform. It redirects page requests that arrive over HTTP and refuses write requests.
-- A strict Content-Security-Policy permits only scripts and style sheets that the site itself serves. Other headers prevent framing, caching and indexing, and prevent the address of the page from being sent to other sites. Only the picture for [link previews](#link-previews) may be displayed and cached by other sites.
+- A strict Content-Security-Policy permits only scripts and style sheets that the site itself serves. Other headers prevent framing and caching, and prevent the address of the page from being sent to other sites. Only the picture for [link previews](#link-previews) may be displayed and cached by other sites.
+- Every page asks search engines not to list it. The operator can permit the listing of the home page, as described under [Search engines](#search-engines). The pages of secrets always remain excluded.
 - Other websites cannot cause a visitor's browser to create or consume a secret. The interface accepts only same-site requests with a JSON content type and does not permit cross-origin access.
 - The page sets no cookies and stores nothing in the browser. The choice of a light or dark theme applies only to the current page.
 
@@ -251,13 +252,30 @@ When the limit has been reached, the site pauses until 00:00 UTC. Every page dis
 | `PORT` | 8080 | 0 to 65535 | Port on which the server listens. App Service sets this variable |
 | `TRUST_PROXY_HOPS` | 1 | 0 to 5 | Number of proxies in front of the application: 1 for App Service, 2 for Cloudflare in front of App Service. Use 0 only if clients connect directly; otherwise they could present false addresses |
 | `HTTPS_REDIRECT` | On | 1/0, true/false, on/off, yes/no | Enforcement of HTTPS by the application. Switch it off only if another component guarantees HTTPS |
-| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself. Required for [link previews](#link-previews) |
+| `PUBLIC_HOSTNAME` | Not set | Host name, for example `secrets.example.com` | Main host name of the site. Requests over HTTP are redirected to HTTPS under this name, and so are pages that are requested under the same name with `www.` added or removed. Without this setting, the redirect to HTTPS uses the host name of the request, and no other redirect takes place. Recommended for sites with two names and for hosts other than App Service, which refuses unknown host names itself. Required for [link previews](#link-previews) and for the listing by [search engines](#search-engines) |
+| `SEARCH_INDEXING` | Off | 1/0, true/false, on/off, yes/no | Permission for [search engines](#search-engines) to list the home page. It requires `PUBLIC_HOSTNAME` |
 
 #### Link previews
 
 When somebody shares the address of a site, many applications display a preview of it. If `PUBLIC_HOSTNAME` is set, the home page contains a title, a description and a picture for this purpose. Links to secrets have no such preview.
 
 To use your own picture, replace the file `public/preview.png` with a PNG file of 1200 x 630 pixels. LinkedIn stores previews. To refresh the preview there, enter the address of the site in the [Post Inspector](https://www.linkedin.com/help/linkedin/answer/a6233775).
+
+#### Search engines
+
+By default, every page asks search engines not to list it, which suits an installation for internal use. For a public site, the listing of the home page can be permitted. The page then contains a descriptive title and a description, which search engines can display in the result. All other pages remain excluded, including the pages of secrets and the home page under any other host name.
+
+1. Set `PUBLIC_HOSTNAME` to the main host name of the site, for example `secrets.example.com`, and set `SEARCH_INDEXING` to `1`. In Docker, add the options `--env PUBLIC_HOSTNAME=secrets.example.com --env SEARCH_INDEXING=1` to the `docker run` command. For App Service, the commands are given in [section 8 of the deployment checklist](DEPLOYMENT-CHECKLIST.md#8-custom-domain-and-certificate).
+2. Display the headers of the home page. On Linux and macOS, use `curl` instead of `curl.exe`.
+
+   ```powershell
+   curl.exe --head https://secrets.example.com/
+   ```
+
+   The header `X-Robots-Tag` must have the value `all`. If its value is `noindex, nofollow`, either `SEARCH_INDEXING` is not set, or the application receives a host name that differs from `PUBLIC_HOSTNAME`. A reverse proxy must pass on the host name of the request. In nginx, this requires the directive `proxy_set_header Host $http_host;`.
+3. Ask the search engine to read the page. Google describes the procedure under [Ask Google to recrawl your URLs](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl).
+
+The setting permits the listing but does not guarantee it. According to Google, it can take from a few days to a few weeks until a page is read. To end the listing, remove `SEARCH_INDEXING` and restart the application. Google removes the entry after it has read the page again.
 
 ### API and planned maintenance
 
@@ -326,7 +344,7 @@ Operation on several instances, or the preservation of secrets across a restart,
 
 ## Security testing
 
-The command `npm test` runs 112 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
+The command `npm test` runs 114 automated tests. GitHub runs them on Linux and on Windows, and `main` accepts only pull requests for which they succeed on Linux.
 
 ### Running the tests
 
@@ -349,7 +367,7 @@ The second command installs the packages of the command-line tool and the MCP se
 | Abuse limits | Oversized requests with and without a declared length; rate limit; falsified client address; grouping of IPv6 addresses; memory limit |
 | Daily traffic limit | Exact count of the data sent; pause of the whole site; availability of the health check; preservation of secrets; end of the pause at 00:00 UTC; operation without a limit |
 | Size limit | Agreement between the limits of the browser and the server; acceptance at the exact limit; absence of a character limit in the text box |
-| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button; link previews |
+| Pages and layout | Product name; content of the policy pages; escaping of operator settings; links that open a new window; optional donation button; theme button; link previews; exclusion from search engines and listing of the home page |
 | Bot check | Requirement for a solved challenge; single use; wrong, altered, foreign and expired answers; rate limit of the challenge endpoint; widget served from the site |
 | Configuration and health | Invalid settings; messages that never repeat `API_KEYS`; valid settings; health endpoint |
 | Checks of a deployment and load test | Build ID; replacement of the previous version; site that does not answer; donation button; planned maintenance; cookies, missing security header and errors; output of the load test |

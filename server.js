@@ -73,6 +73,12 @@ if (PUBLIC_HOSTNAME && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-
 // The same name with "www." added or removed. Its pages are redirected to PUBLIC_HOSTNAME.
 let OTHER_HOSTNAME = null;
 if (PUBLIC_HOSTNAME) OTHER_HOSTNAME = PUBLIC_HOSTNAME.startsWith('www.') ? PUBLIC_HOSTNAME.slice(4) : `www.${PUBLIC_HOSTNAME}`;
+// Optional: lets search engines list the home page under PUBLIC_HOSTNAME. All other pages, and by
+// default the home page too, ask search engines not to list them.
+const SEARCH_INDEXING = boolSetting('SEARCH_INDEXING', false);
+if (SEARCH_INDEXING && !PUBLIC_HOSTNAME) {
+  configErrors.push('SEARCH_INDEXING needs PUBLIC_HOSTNAME set to the main host name of the site (the home page is listed only under this name)');
+}
 // Optional "Buy me a coffee" button next to the theme button: the https address of a donation page.
 // Without an address, or with "none", the page has no such button.
 const SUPPORT_URL_RAW = String(process.env.SUPPORT_URL ?? '').trim();
@@ -504,15 +510,22 @@ const SUPPORT_LINK = SUPPORT_URL
     '<span class="tool-label">Buy me a coffee</span><span class="sr-only"> (opens in a new window)</span></a>'
   : '';
 const API_ACCESS_LINK = API_ACCESS_PAGE ? '<span aria-hidden="true">·</span>\n        <a href="/api-access">API access</a>' : '';
+const HOME_TITLE = "Flicker: share a secret once, then it's gone";
+const HOME_DESCRIPTION = 'Send a password or a key as a link that opens once. It is encrypted in your browser, and no sign-up is needed.';
+// Search engines apply the stricter rule if the header and the page differ. A page that they may list
+// therefore needs both LISTED_TAGS and LISTED_HEADERS.
+const UNLISTED_TAGS = '<meta name="robots" content="noindex, nofollow">\n  <title>Flicker</title>';
+const LISTED_TAGS = `<title>${escapeHtml(HOME_TITLE)}</title>\n  <meta name="description" content="${escapeHtml(HOME_DESCRIPTION)}">`;
+const LISTED_HEADERS = { 'X-Robots-Tag': 'all' };
 // Open Graph tags, from which other sites and messaging applications build the preview of a link to
 // the home page. They require absolute addresses, which are taken only from the configured host name.
 const PREVIEW_TAGS = !PUBLIC_HOSTNAME ? '' : Object.entries({
   'og:type': 'website',
-  'og:title': "Flicker: share a secret once, then it's gone",
-  'og:description': 'Send a password or a key as a link that opens once. It is encrypted in your browser, and no sign-up is needed.',
+  'og:title': HOME_TITLE,
+  'og:description': HOME_DESCRIPTION,
   'og:url': `https://${PUBLIC_HOSTNAME}/`,
   'og:image': `https://${PUBLIC_HOSTNAME}/preview.png`,
-  'og:image:alt': "Flicker: share a secret once, then it's gone",
+  'og:image:alt': HOME_TITLE,
 }).map(([property, content]) => `<meta property="${property}" content="${escapeHtml(content)}">`).join('\n  ');
 const INDEX_TEMPLATE = staticCache['/'].toString('utf8').replace('{{SUPPORT_LINK}}', SUPPORT_LINK).replace('{{API_ACCESS_LINK}}', API_ACCESS_LINK);
 const MAINTENANCE_TEMPLATE = fs.readFileSync(path.join(__dirname, 'public', 'maintenance.html'), 'utf8');
@@ -528,7 +541,7 @@ const utcText = (ms) => escapeHtml(new Date(ms).toUTCString().replace(/:\d\d GMT
 
 // The create page lists only the lifetimes this server allows (and, before planned
 // maintenance, only those that end before it starts), default preselected.
-function renderIndex(previewTags, now = Date.now()) {
+function renderIndex(searchTags, previewTags, now = Date.now()) {
   const m = maintenanceNow(now);
   const ttls = ALLOWED_TTLS.filter((t) => ttlFitsMaintenance(t, now));
   const def = ttls.includes(DEFAULT_TTL) ? DEFAULT_TTL : ttls[ttls.length - 1];
@@ -536,7 +549,7 @@ function renderIndex(previewTags, now = Date.now()) {
   const notice = m
     ? `<div class="maint-banner" role="status"><strong>Planned maintenance:</strong> ${timeHtml(m.from)} to ${timeHtml(m.until)}. New links expire before it starts; unopened links may stop working during it.${m.note ? ` ${escapeHtml(m.note)}` : ''}</div>`
     : '';
-  return INDEX_TEMPLATE.replace('{{TTL_OPTIONS}}', options).replace('{{NOTICE}}', notice).replace('{{PREVIEW_TAGS}}', previewTags);
+  return INDEX_TEMPLATE.replace('{{TTL_OPTIONS}}', options).replace('{{NOTICE}}', notice).replace('{{SEARCH_TAGS}}', searchTags).replace('{{PREVIEW_TAGS}}', previewTags);
 }
 function renderMaintenance(m) {
   return MAINTENANCE_TEMPLATE.replace('{{HEADING}}', m.active ? 'Flicker is under maintenance' : 'Planned maintenance is about to start')
@@ -894,8 +907,10 @@ async function handle(req, res) {
   if (isGet && (route === '/' || isRevealPage)) {
     const m = maintenanceNow();
     if (m && m.creationBlocked && !isRevealPage) return send(res, 503, renderMaintenance(m), 'text/html; charset=utf-8', retryAfter(m));
+    const listed = SEARCH_INDEXING && !isRevealPage && String(req.headers.host).toLowerCase() === PUBLIC_HOSTNAME;
     // The preview of a link to a secret stays plain.
-    return send(res, 200, renderIndex(isRevealPage ? '' : PREVIEW_TAGS), 'text/html; charset=utf-8');
+    const html = renderIndex(listed ? LISTED_TAGS : UNLISTED_TAGS, isRevealPage ? '' : PREVIEW_TAGS);
+    return send(res, 200, html, 'text/html; charset=utf-8', listed ? LISTED_HEADERS : {});
   }
   if (isGet && route === '/api-access' && API_ACCESS_PAGE) {
     return send(res, 200, renderAccess(), 'text/html; charset=utf-8');
